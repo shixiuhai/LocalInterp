@@ -19,6 +19,7 @@ import android.text.InputType;
 import android.text.TextUtils;
 import android.util.Log;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
@@ -111,19 +112,26 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
     private ValueAnimator pulseAnim;
     private ImageView ttsIcon;
 
-    // conversation panel
+    // conversation panel (face-to-face push-to-talk)
     private LinearLayout talkUpper;
     private LinearLayout talkLower;
     private TextView talkUpperLabel;
-    private TextView talkUpperTrans;
-    private TextView talkUpperSrc;
-    private TextView talkUpperMic;
     private TextView talkLowerLabel;
-    private TextView talkLowerTrans;
-    private TextView talkLowerSrc;
+    private TextView talkUpperMain;
+    private TextView talkLowerMain;
+    private TextView talkUpperCaption;
+    private TextView talkLowerCaption;
+    private TextView talkUpperTag;
+    private TextView talkLowerTag;
+    private TextView talkUpperMic;
     private TextView talkLowerMic;
-    private TextView talkAutoLabel;
+    private View talkUpperDot;
+    private View talkLowerDot;
+    private TextView talkDividerHint;
     private FrameLayout talkFlipBtn;
+    private int talkHoldingSide = -1;  // 0 = upper (对方), 1 = lower (我)
+    private int talkBusySide = -1;
+    private static final int PENDING_TALK = -2;
 
     // read / text panel
     private EditText readInput;
@@ -201,11 +209,15 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
     protected void onResume() {
         super.onResume();
         pipeline.setListener(this);
-        if (pipeline != null && panels[0] != null) updateRunningUi(pipeline.isRunning());
+        if (pipeline != null && panels[0] != null) {
+            updateRunningUi(pipeline.isRunning());
+            refreshTalkUi();
+        }
     }
 
     @Override
     protected void onDestroy() {
+        if (pipeline != null && talkHoldingSide >= 0) pipeline.stopPtt();
         pipeline.setListener(null);
         super.onDestroy();
     }
@@ -424,13 +436,7 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
             emptyPair.setText(Langs.name(pairA) + "  ⇄  " + Langs.name(pairB));
         }
         if (talkUpperLabel != null) {
-            talkUpperLabel.setText("对面 · " + Langs.name(pairB));
-            talkLowerLabel.setText("我 · " + Langs.name(pairA));
-            talkUpperLabel.setTextColor(Ui.MUTED);
-            talkLowerLabel.setTextColor(Ui.MUTED);
-            if (talkAutoLabel != null) {
-                talkAutoLabel.setText("自动识别  " + Langs.name(pairA) + "  ⇄  " + Langs.name(pairB));
-            }
+            refreshTalkPlaceholders();
         }
         if (readDirChips[0] != null) {
             readDirChips[0].setText(Langs.name(pairA) + " → " + Langs.name(pairB));
@@ -439,7 +445,10 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
         }
         if (headerTitle != null && tab == TAB_LISTEN) {
             headerTitle.setText("本地同传");
-            headerSub.setText("同传收听 · " + Langs.name(pairA) + " ⇄ " + Langs.name(pairB));
+            headerSub.setText("说 " + Langs.name(pairA) + " 或 " + Langs.name(pairB) + " 自动互译");
+        } else if (headerTitle != null && tab == TAB_TALK) {
+            headerTitle.setText("面对面对话");
+            headerSub.setText("按住说，松开翻译 · 上半屏可倒置");
         }
         updateTtsUi();
         updateRunningUi(pipeline.isRunning());
@@ -542,42 +551,29 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
     }
 
     /**
-     * 面对面对话：上下全宽分屏（上侧可 180° 倒置给对方看），中间只有自动识别提示与翻转按钮；
-     * 两侧各自的「说 X」胶囊同时是开始 / 停止按钮（始终自动双向识别）。
+     * 面对面对话（按一下说、松开翻译）：上下两块等高的屏，上半屏给对面（可 180° 倒置），
+     * 下半屏给自己。每侧一个「按住说 X」按钮——按下的瞬间只启动这一侧的固定语言，
+     * 松开后识别→翻译→在另一侧显示并朗读；另一侧按钮不会跟着亮起。
      */
     private LinearLayout buildTalkPanel() {
         LinearLayout panel = Ui.col(this);
+        panel.setBackgroundColor(Ui.BG);
+        panel.setPadding(dp(12), dp(8), dp(12), dp(10));
 
-        talkUpper = Ui.col(this);
-        talkUpper.setGravity(Gravity.CENTER_HORIZONTAL);
-        talkUpper.setBackgroundColor(Ui.SURFACE);
-        talkUpper.setPadding(dp(20), dp(14), dp(20), dp(14));
-        talkUpperLabel = Ui.text(this, "", 13, Ui.MUTED, true);
-        talkUpper.addView(talkUpperLabel);
-        talkUpperTrans = Ui.text(this, "—", 30, Ui.TEXT, true);
-        talkUpperTrans.setGravity(Gravity.CENTER);
-        talkUpperTrans.setPadding(0, dp(6), 0, dp(4));
-        talkUpper.addView(talkUpperTrans, Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-        talkUpperSrc = Ui.text(this, "", 13, Ui.MUTED, false);
-        talkUpperSrc.setGravity(Gravity.CENTER);
-        talkUpperSrc.setMaxLines(2);
-        talkUpperSrc.setEllipsize(TextUtils.TruncateAt.END);
-        talkUpper.addView(talkUpperSrc);
-        talkUpperMic = micPill();
-        talkUpperMic.setOnClickListener(v -> talkMic());
-        talkUpper.addView(talkUpperMic, Ui.margins(Ui.lp(LinearLayout.LayoutParams.WRAP_CONTENT, dp(50)),
-                0, dp(10), 0, 0));
+        talkUpper = buildTalkHalf(true);
         panel.addView(talkUpper, Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
         LinearLayout middle = Ui.row(this);
         middle.setBackgroundColor(Ui.BG);
-        middle.setPadding(dp(16), dp(5), dp(12), dp(5));
-        talkAutoLabel = Ui.text(this, "", 12, Ui.MUTED, false);
-        talkAutoLabel.setGravity(Gravity.CENTER);
-        middle.addView(talkAutoLabel, Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        middle.setPadding(dp(18), dp(6), dp(14), dp(6));
+        talkDividerHint = Ui.text(this, "按住说话 · 松开翻译", 12, Ui.MUTED, false);
+        talkDividerHint.setSingleLine(true);
+        talkDividerHint.setEllipsize(TextUtils.TruncateAt.END);
+        middle.addView(talkDividerHint, Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         talkFlipBtn = Ui.iconButton(this, R.drawable.ic_flip, Ui.MUTED, Ui.SURFACE, 38, 19, true);
         talkFlipBtn.setAlpha(0.55f);
         talkFlipBtn.setOnClickListener(v -> {
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP);
             talkFlip = !talkFlip;
             if (talkUpper != null) talkUpper.setRotation(talkFlip ? 180f : 0f);
             talkFlipBtn.setAlpha(talkFlip ? 1f : 0.55f);
@@ -585,60 +581,204 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
         middle.addView(talkFlipBtn, Ui.margins(Ui.lp(dp(38), dp(38)), dp(8), 0, 0, 0));
         panel.addView(middle, Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        talkLower = Ui.col(this);
-        talkLower.setGravity(Gravity.CENTER_HORIZONTAL);
-        talkLower.setBackgroundColor(Ui.SURFACE_2);
-        talkLower.setPadding(dp(20), dp(14), dp(20), dp(14));
-        talkLowerLabel = Ui.text(this, "", 13, Ui.MUTED, true);
-        talkLower.addView(talkLowerLabel);
-        talkLowerTrans = Ui.text(this, "—", 30, Ui.TEXT, true);
-        talkLowerTrans.setGravity(Gravity.CENTER);
-        talkLowerTrans.setPadding(0, dp(6), 0, dp(4));
-        talkLower.addView(talkLowerTrans, Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-        talkLowerSrc = Ui.text(this, "", 13, Ui.MUTED, false);
-        talkLowerSrc.setGravity(Gravity.CENTER);
-        talkLowerSrc.setMaxLines(2);
-        talkLowerSrc.setEllipsize(TextUtils.TruncateAt.END);
-        talkLower.addView(talkLowerSrc);
-        talkLowerMic = micPill();
-        talkLowerMic.setOnClickListener(v -> talkMic());
-        talkLower.addView(talkLowerMic, Ui.margins(Ui.lp(LinearLayout.LayoutParams.WRAP_CONTENT, dp(50)),
-                0, dp(10), 0, 0));
+        talkLower = buildTalkHalf(false);
         panel.addView(talkLower, Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        refreshTalkUi();
         return panel;
     }
 
-    private TextView micPill() {
-        TextView v = Ui.text(this, "", 15, Ui.ACCENT, true);
+    private LinearLayout buildTalkHalf(boolean upper) {
+        LinearLayout half = Ui.col(this);
+        half.setGravity(Gravity.CENTER_HORIZONTAL);
+        half.setBackground(Ui.roundStroke(this, Ui.SURFACE, Ui.BORDER, 26));
+        half.setPadding(dp(18), dp(14), dp(18), dp(14));
+
+        LinearLayout head = Ui.row(this);
+        View dot = new View(this);
+        dot.setBackground(Ui.round(this, Ui.MUTED, 999));
+        head.addView(dot, Ui.lp(dp(8), dp(8)));
+        TextView label = Ui.text(this, "", 13, Ui.MUTED, true);
+        label.setPadding(dp(7), 0, 0, 0);
+        head.addView(label, Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView sideTag = Ui.text(this, upper ? "对方" : "我", 11, Ui.MUTED, true);
+        sideTag.setPadding(dp(9), dp(3), dp(9), dp(3));
+        sideTag.setBackground(Ui.round(this, Ui.SURFACE_2, 999));
+        head.addView(sideTag);
+        half.addView(head, Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        TextView main = Ui.text(this, "", 25, Ui.TEXT, false);
+        main.setGravity(Gravity.CENTER);
+        main.setPadding(dp(2), dp(8), dp(2), dp(4));
+        main.setMaxLines(6);
+        main.setEllipsize(TextUtils.TruncateAt.END);
+        half.addView(main, Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        TextView caption = Ui.text(this, "", 12, Ui.MUTED, false);
+        caption.setGravity(Gravity.CENTER);
+        caption.setSingleLine(true);
+        caption.setEllipsize(TextUtils.TruncateAt.END);
+        half.addView(caption, Ui.margins(Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT), 0, 0, 0, dp(8)));
+
+        TextView hold = talkHoldButton(upper);
+        half.addView(hold, Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, dp(54)));
+
+        if (upper) {
+            talkUpperLabel = label;
+            talkUpperDot = dot;
+            talkUpperMain = main;
+            talkUpperCaption = caption;
+            talkUpperMic = hold;
+            talkUpperTag = sideTag;
+        } else {
+            talkLowerLabel = label;
+            talkLowerDot = dot;
+            talkLowerMain = main;
+            talkLowerCaption = caption;
+            talkLowerMic = hold;
+            talkLowerTag = sideTag;
+        }
+        return half;
+    }
+
+    private TextView talkHoldButton(boolean upper) {
+        TextView v = Ui.text(this, "", 16, Ui.ACCENT, true);
         v.setGravity(Gravity.CENTER);
-        v.setPadding(dp(20), dp(12), dp(22), dp(12));
         v.setCompoundDrawablePadding(dp(8));
+        v.setPadding(dp(18), 0, dp(18), 0);
         v.setBackground(Ui.ripple(this, Ui.round(this, Ui.ACCENT_SOFT, 999), Ui.rippleColor()));
         v.setClickable(true);
         v.setFocusable(true);
+        final int side = upper ? 0 : 1;
+        v.setOnTouchListener((view, ev) -> {
+            int action = ev.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                if (!hasRecordPermission()) {
+                    pendingMode = PENDING_TALK;
+                    requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_PERMS);
+                    return true;
+                }
+                if (pipeline.isPttHolding()) return true;
+                String lang = upper ? pairB : pairA;
+                boolean ok = pipeline.startPushToTalk(lang);
+                if (ok) {
+                    view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP);
+                    talkHoldingSide = side;
+                    talkBusySide = -1;
+                    if (talkDividerHint != null) talkDividerHint.setText("正在听… 松开结束");
+                    refreshTalkUi();
+                }
+                return true;
+            }
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                if (talkHoldingSide == side) {
+                    pipeline.finishPushToTalk();
+                    talkHoldingSide = -1;
+                    talkBusySide = side;
+                    if (talkDividerHint != null) talkDividerHint.setText("正在识别…");
+                    refreshTalkUi();
+                }
+                return true;
+            }
+            return true;
+        });
         return v;
     }
 
-    private void styleTalkMic(TextView mic, boolean running) {
-        if (mic == null) return;
-        int fg = running ? Ui.DANGER : Ui.ACCENT;
-        int bg = running ? Ui.DANGER_SOFT : Ui.ACCENT_SOFT;
-        mic.setText(running ? "停止对话" : ("说 " + Langs.name(mic == talkUpperMic ? pairB : pairA)));
-        mic.setTextColor(fg);
-        mic.setCompoundDrawableTintList(ColorStateList.valueOf(fg));
-        mic.setCompoundDrawablesRelativeWithIntrinsicBounds(
-                running ? R.drawable.ic_stop : R.drawable.ic_mic, 0, 0, 0);
-        mic.setBackground(Ui.ripple(this, Ui.round(this, bg, 999), Ui.rippleColor()));
+    private void refreshTalkPlaceholders() {
+        if (talkUpperMain == null) return;
+        talkHoldingSide = -1;
+        talkBusySide = -1;
+        setTalkMain(talkUpperMain, "按住下方按钮说 " + Langs.name(pairB), true, false);
+        talkUpperCaption.setText("对方说 " + Langs.name(pairB) + " · 译文显示在下方");
+        setTalkMain(talkLowerMain, "按住下方按钮说 " + Langs.name(pairA), true, false);
+        talkLowerCaption.setText("我说 " + Langs.name(pairA) + " · 译文显示在上方");
+        if (talkDividerHint != null) talkDividerHint.setText("按住说话 · 松开翻译");
+        refreshTalkUi();
     }
 
-    /** Both halves' mic buttons toggle the single auto-bidirectional conversation session. */
-    private void talkMic() {
-        if (pipeline.isRunning()) {
-            stopSession();
-            return;
+    private void setTalkMain(TextView tv, String text, boolean placeholder, boolean translated) {
+        if (tv == null) return;
+        String old = tv.getText() == null ? "" : tv.getText().toString();
+        tv.setText(text == null ? "" : text);
+        if (placeholder) {
+            tv.setTextSize(18);
+            tv.setTextColor(Ui.MUTED);
+            tv.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+            tv.setAlpha(1f);
+        } else {
+            tv.setTextSize(translated ? 26 : 24);
+            tv.setTextColor(Ui.TEXT);
+            tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            if (!old.equals(text == null ? "" : text)) {
+                tv.setAlpha(0f);
+                tv.animate().alpha(1f).setDuration(180).start();
+            } else {
+                tv.setAlpha(1f);
+            }
         }
-        lockedLang = Pipeline.LOCK_AUTO;
-        startSession(Pipeline.MODE_CONVERSATION);
+    }
+
+    private void refreshTalkUi() {
+        if (talkUpperMic == null) return;
+        styleTalkHold(talkUpperMic, 0, pairB);
+        styleTalkHold(talkLowerMic, 1, pairA);
+        boolean upActive = talkHoldingSide == 0 || talkBusySide == 0;
+        boolean lowActive = talkHoldingSide == 1 || talkBusySide == 1;
+        if (talkUpperLabel != null) {
+            talkUpperLabel.setText("对方 · " + Langs.name(pairB)
+                    + (talkHoldingSide == 0 ? " · 正在说…" : talkBusySide == 0 ? " · 处理中…" : ""));
+            talkUpperLabel.setTextColor(upActive ? Ui.ACCENT : Ui.MUTED);
+            talkUpperDot.setBackground(Ui.round(this, upActive ? Ui.ACCENT : Ui.MUTED, 999));
+            talkLowerLabel.setText("我 · " + Langs.name(pairA)
+                    + (talkHoldingSide == 1 ? " · 正在说…" : talkBusySide == 1 ? " · 处理中…" : ""));
+            talkLowerLabel.setTextColor(lowActive ? Ui.ACCENT : Ui.MUTED);
+            talkLowerDot.setBackground(Ui.round(this, lowActive ? Ui.ACCENT : Ui.MUTED, 999));
+            if (talkUpperTag != null) {
+                talkUpperTag.setTextColor(upActive ? Ui.ACCENT : Ui.MUTED);
+                talkUpperTag.setBackground(Ui.round(this, upActive ? Ui.ACCENT_SOFT : Ui.SURFACE_2, 999));
+                talkLowerTag.setTextColor(lowActive ? Ui.ACCENT : Ui.MUTED);
+                talkLowerTag.setBackground(Ui.round(this, lowActive ? Ui.ACCENT_SOFT : Ui.SURFACE_2, 999));
+            }
+            if (talkUpper != null) {
+                talkUpper.setBackground(Ui.roundStroke(this, Ui.SURFACE, upActive ? Ui.ACCENT : Ui.BORDER, 26));
+                talkLower.setBackground(Ui.roundStroke(this, Ui.SURFACE, lowActive ? Ui.ACCENT : Ui.BORDER, 26));
+            }
+        }
+    }
+
+    private void styleTalkHold(TextView btn, int side, String lang) {
+        if (btn == null) return;
+        boolean holding = talkHoldingSide == side;
+        boolean busy = talkBusySide == side && !holding;
+        boolean otherHolding = talkHoldingSide >= 0 && talkHoldingSide != side;
+        int fg;
+        int bg;
+        String text;
+        if (holding) {
+            fg = Ui.ON_ACCENT;
+            bg = Ui.ACCENT;
+            text = "松开结束 · 正在听…";
+        } else if (busy) {
+            fg = Ui.ACCENT;
+            bg = Ui.ACCENT_SOFT;
+            text = "正在识别翻译…";
+        } else {
+            fg = Ui.ACCENT;
+            bg = Ui.ACCENT_SOFT;
+            text = "按住说 " + Langs.name(lang);
+        }
+        btn.setText(text);
+        btn.setTextColor(fg);
+        btn.setCompoundDrawableTintList(ColorStateList.valueOf(fg));
+        btn.setCompoundDrawablesRelativeWithIntrinsicBounds(
+                holding ? R.drawable.ic_wave : R.drawable.ic_mic, 0, 0, 0);
+        btn.setBackground(Ui.ripple(this, Ui.round(this, bg, 999), Ui.rippleColor()));
+        btn.setAlpha(otherHolding ? 0.38f : (busy ? 0.72f : 1f));
+        btn.setScaleX(holding ? 0.98f : 1f);
+        btn.setScaleY(holding ? 0.98f : 1f);
+        btn.setEnabled(!otherHolding);
     }
 
     /**
@@ -744,6 +884,14 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
             return;
         }
         if (pipeline.isRunning()) stopSession();
+        pipeline.stopPtt();
+        talkHoldingSide = -1;
+        talkBusySide = -1;
+        if (idx == TAB_TALK) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } else {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
         tab = idx;
         for (int i = 0; i < 3; i++) {
             if (panels[i] != null) panels[i].setVisibility(i == idx ? View.VISIBLE : View.GONE);
@@ -757,10 +905,10 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
         if (headerTitle != null) {
             if (idx == TAB_LISTEN) {
                 headerTitle.setText("本地同传");
-                headerSub.setText("同传收听 · " + Langs.name(pairA) + " ⇄ " + Langs.name(pairB));
+                headerSub.setText("说 " + Langs.name(pairA) + " 或 " + Langs.name(pairB) + " 自动互译");
             } else if (idx == TAB_TALK) {
                 headerTitle.setText("面对面对话");
-                headerSub.setText("双向互译 · 上半屏可倒置");
+                headerSub.setText("按住说，松开翻译 · 上半屏可倒置");
             } else {
                 headerTitle.setText("文本翻译");
                 headerSub.setText("翻译并朗读 · 离线语音");
@@ -1030,14 +1178,7 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
                     Ui.round(this, running ? Ui.DANGER : Ui.ACCENT, 999), Ui.rippleColor()));
         }
         updatePulse(running);
-        styleTalkMic(talkUpperMic, running);
-        styleTalkMic(talkLowerMic, running);
-        if (!running && talkUpperLabel != null) {
-            talkUpperLabel.setText("对面 · " + Langs.name(pairB));
-            talkUpperLabel.setTextColor(Ui.MUTED);
-            talkLowerLabel.setText("我 · " + Langs.name(pairA));
-            talkLowerLabel.setTextColor(Ui.MUTED);
-        }
+        if (talkUpperMic != null) refreshTalkUi();
     }
 
     /** Subtle expanding ring behind the listen mic while the microphone is active. */
@@ -1081,8 +1222,10 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
             }
             if (ok && pendingMode >= 0) {
                 startSession(pendingMode);
+            } else if (ok && pendingMode == PENDING_TALK) {
+                Toast.makeText(this, "已授权，请再次按住按钮说话", Toast.LENGTH_SHORT).show();
             } else {
-                Toast.makeText(this, "需要麦克风权限才能开始同传", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "需要麦克风权限才能使用语音", Toast.LENGTH_SHORT).show();
             }
             pendingMode = -1;
         }
@@ -1172,10 +1315,11 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
     }
 
     private void showAbout() {
-        String msg = "LocalInterp 0.2.2 · 离线同声传译\n\n"
+        String msg = "LocalInterp 0.3.0 · 离线同声传译\n\n"
                 + "支持语言（" + Langs.ORDER.length + " 种）：中文、English、Oʻzbekcha（乌兹别克语）、"
                 + "Русский、Українська、日本語、Español、Français、Deutsch。\n"
-                + "全局语言对可任选两种，默认 中文 ⇄ English（乌兹别克语等 9 种语言可在语言卡片中选择）；两种语言自动检测、自动互译。\n\n"
+                + "全局语言对可任选两种，默认 中文 ⇄ English（乌兹别克语等 9 种语言可在语言卡片中选择）；同传页说 A 自动译成 B、说 B 自动译成 A（LID + 识别脚本校验 + 另一语言重试）。\n"
+                + "面对面对话页：按住某一侧按钮说该侧语言，松开即识别、翻译并在另一侧显示与朗读。\n\n"
                 + "模型（APK 内置，按语言对按需解压）：\n"
                 + "· TinyASR 语言包（zh, en-ru-uk, uz, ja, en-es-it-pt, fr-de）+ tinylid + Silero VAD — Apache-2.0\n"
                 + "· OPUS-MT zh↔en / mul（120 语）int8 ONNX — CC-BY 4.0（Helsinki-NLP）\n"
@@ -1199,6 +1343,35 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
     public void onStatus(String status) {
         runOnUiThread(() -> {
             if (bottomStatus != null) bottomStatus.setText(status);
+            if (tab == TAB_TALK && talkDividerHint != null && status != null
+                    && (status.startsWith("正在听") || status.startsWith("正在识别")
+                    || status.startsWith("正在翻译") || status.startsWith("正在合成")
+                    || status.startsWith("正在加载") || status.startsWith("没听到")
+                    || status.startsWith("没有识别") || status.startsWith("按住说话")
+                    || status.startsWith("上一次"))) {
+                talkDividerHint.setText(status);
+            }
+        });
+    }
+
+    @Override
+    public void onPttState(boolean holding, boolean busy, String lang) {
+        runOnUiThread(() -> {
+            int side = lang == null ? -1 : (pairB.equals(lang) ? 0 : (pairA.equals(lang) ? 1 : -1));
+            if (holding) {
+                talkHoldingSide = side >= 0 ? side : 0;
+                talkBusySide = -1;
+            } else if (busy) {
+                talkHoldingSide = -1;
+                if (side >= 0) talkBusySide = side;
+            } else {
+                talkHoldingSide = -1;
+                talkBusySide = -1;
+                if (tab == TAB_TALK && talkDividerHint != null) {
+                    talkDividerHint.setText("按住说话 · 松开翻译");
+                }
+            }
+            refreshTalkUi();
         });
     }
 
@@ -1224,15 +1397,6 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
                     liveTrans.setText("");
                 }
             }
-            boolean speaking = text != null && !text.isEmpty();
-            if (talkUpperLabel != null) {
-                boolean upper = speaking && Langs.has(lang) && pairB.equals(lang);
-                boolean lower = speaking && Langs.has(lang) && pairA.equals(lang);
-                talkUpperLabel.setText("对面 · " + Langs.name(pairB) + (upper ? " · 正在说…" : ""));
-                talkUpperLabel.setTextColor(upper ? Ui.ACCENT : Ui.MUTED);
-                talkLowerLabel.setText("我 · " + Langs.name(pairA) + (lower ? " · 正在说…" : ""));
-                talkLowerLabel.setTextColor(lower ? Ui.ACCENT : Ui.MUTED);
-            }
         });
     }
 
@@ -1250,18 +1414,24 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
                 liveDir.setText(srcName + "  →  " + tgtName);
             }
             addTranscriptBubbles(seg, srcName, tgtName);
-            if (pairB.equals(seg.tgtLang)) {
-                if (talkUpperTrans != null) talkUpperTrans.setText(seg.translation);
-                if (talkUpperSrc != null) talkUpperSrc.setText("原文（" + srcName + "）：" + seg.source);
-            } else {
-                if (talkLowerTrans != null) talkLowerTrans.setText(seg.translation);
-                if (talkLowerSrc != null) talkLowerSrc.setText("原文（" + srcName + "）：" + seg.source);
-            }
-            if (talkUpperLabel != null) {
-                talkUpperLabel.setText("对面 · " + Langs.name(pairB));
-                talkUpperLabel.setTextColor(Ui.MUTED);
-                talkLowerLabel.setText("我 · " + Langs.name(pairA));
-                talkLowerLabel.setTextColor(Ui.MUTED);
+            if (talkUpperMain != null) {
+                // Each half always shows text in its own language: the side that spoke sees its
+                // own transcript, the opposite side sees the translation.
+                if (pairA.equals(seg.srcLang)) {
+                    setTalkMain(talkLowerMain, seg.source, false, false);
+                    talkLowerCaption.setText("原文 · " + srcName);
+                    setTalkMain(talkUpperMain, seg.translation, false, true);
+                    talkUpperCaption.setText("译文 · 来自 " + srcName);
+                } else {
+                    setTalkMain(talkUpperMain, seg.source, false, false);
+                    talkUpperCaption.setText("原文 · " + srcName);
+                    setTalkMain(talkLowerMain, seg.translation, false, true);
+                    talkLowerCaption.setText("译文 · 来自 " + srcName);
+                }
+                talkHoldingSide = -1;
+                talkBusySide = -1;
+                if (talkDividerHint != null) talkDividerHint.setText("按住说话 · 松开翻译");
+                refreshTalkUi();
             }
             if (readMode) {
                 if (readOutput != null) readOutput.setText(seg.translation);
@@ -1319,6 +1489,11 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
         runOnUiThread(() -> {
             Toast.makeText(this, message, Toast.LENGTH_LONG).show();
             if (bottomStatus != null) bottomStatus.setText("错误: " + message);
+            if (talkHoldingSide >= 0 || talkBusySide >= 0) {
+                talkHoldingSide = -1;
+                talkBusySide = -1;
+                refreshTalkUi();
+            }
             updateRunningUi(pipeline.isRunning());
         });
     }
@@ -1357,6 +1532,28 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
                     });
                 }
             }, "auto-file-test").start();
+        } else if ("ptt".equals(auto)) {
+            String wavPath = it.getStringExtra("wav");
+            if (wavPath == null) wavPath = new File(outDir, "test_input.wav").getAbsolutePath();
+            String src = it.getStringExtra("src");
+            final File wav = new File(wavPath);
+            final String srcFinal = src;
+            if (readStatus != null) readStatus.setText("自动测试：按住说话路径…");
+            new Thread(() -> {
+                try {
+                    String log = pipeline.runPttFileTest(wav, outDir, srcFinal, this);
+                    Log.i(TAG, log);
+                    runOnUiThread(() -> {
+                        if (readStatus != null) readStatus.setText("自动 PT 测试完成");
+                        if (fileResult != null) fileResult.setText(tail(log, 2500));
+                    });
+                } catch (Exception e) {
+                    Log.e(TAG, "auto ptt test failed", e);
+                    runOnUiThread(() -> {
+                        if (readStatus != null) readStatus.setText("自动 PT 测试失败: " + e.getMessage());
+                    });
+                }
+            }, "auto-ptt-test").start();
         } else if ("text".equals(auto) || "tts".equals(auto)) {
             String text = it.getStringExtra("text");
             if (text == null) text = "Hello, how are you today?";

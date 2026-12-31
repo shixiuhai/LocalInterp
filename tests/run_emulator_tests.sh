@@ -9,7 +9,7 @@ cd "$ROOT"
 ADB="${ADB:-${ANDROID_SDK_ROOT:-$HOME/android-sdk}/platform-tools/adb}"
 SERIAL="${SERIAL:-emulator-5554}"
 DEV=(-s "$SERIAL")
-APK="${APK:-dist/test/localinterp-0.2.2-x86_64.apk}"
+APK="${APK:-dist/test/localinterp-0.3.0-x86_64.apk}"
 EXT=/sdcard/Android/data/com.shixiuhai.localinterp/files
 TMP="$ROOT/build/emulator-test"
 mkdir -p "$TMP"
@@ -26,8 +26,8 @@ say "install $APK"
 "$ADB" "${DEV[@]}" shell mkdir -p "$EXT"
 "$ADB" "${DEV[@]}" shell pm grant com.shixiuhai.localinterp android.permission.RECORD_AUDIO || true
 
-run_file_test() { # name wav pairA pairB expected_substring1 expected_substring2
-  local name="$1" wav="$2" pa="$3" pb="$4" exp1="$5" exp2="$6"
+run_file_test() { # name wav pairA pairB expected_substring1 expected_substring2 [expected_substring3]
+  local name="$1" wav="$2" pa="$3" pb="$4" exp1="$5" exp2="$6" exp3="${7:-}"
   "$ADB" "${DEV[@]}" push "tests/fixtures/$wav" "$EXT/test_input.wav" >/dev/null
   "$ADB" "${DEV[@]}" shell rm -f "$EXT/file_test.log" "$EXT/file_test_out.wav"
   "$ADB" "${DEV[@]}" shell am force-stop com.shixiuhai.localinterp
@@ -44,6 +44,7 @@ run_file_test() { # name wav pairA pairB expected_substring1 expected_substring2
   local ok=0
   echo "$log" | grep -qF "$exp1" || ok=1
   echo "$log" | grep -qF "$exp2" || ok=1
+  if [ -n "$exp3" ]; then echo "$log" | grep -qF "$exp3" || ok=1; fi
   echo "$log" | grep -q "ttsOutSec=" || ok=1
   local out_size
   out_size="$("$ADB" "${DEV[@]}" shell "wc -c < $EXT/file_test_out.wav 2>/dev/null" | tr -d '\r' || echo 0)"
@@ -73,10 +74,38 @@ run_text_test() { # name text pairA pairB src expected
   check "$name" "$ok" "expect [$exp], out_size=$out_size"
 }
 
+run_ptt_test() { # name wav pairA pairB src expected_substring1 expected_substring2
+  local name="$1" wav="$2" pa="$3" pb="$4" src="$5" exp1="$6" exp2="$7"
+  "$ADB" "${DEV[@]}" push "tests/fixtures/$wav" "$EXT/test_input.wav" >/dev/null
+  "$ADB" "${DEV[@]}" shell rm -f "$EXT/ptt_test.log" "$EXT/ptt_test_out.wav"
+  "$ADB" "${DEV[@]}" shell am force-stop com.shixiuhai.localinterp
+  "$ADB" "${DEV[@]}" logcat -c || true
+  "$ADB" "${DEV[@]}" shell "am start -n com.shixiuhai.localinterp/.MainActivity --es autotest ptt --es pairA $pa --es pairB $pb --es src $src --es wav $EXT/test_input.wav" >/dev/null
+  local i
+  for i in $(seq 1 180); do
+    if [ "$("$ADB" "${DEV[@]}" shell "[ -f $EXT/ptt_test.log ] && echo yes" | tr -d '\r')" = "yes" ]; then break; fi
+    sleep 1
+  done
+  "$ADB" "${DEV[@]}" pull "$EXT/ptt_test.log" "$TMP/${name}.log" >/dev/null 2>&1 || true
+  local log; log="$(cat "$TMP/${name}.log" 2>/dev/null || true)"
+  echo "---- $name ----"; echo "$log"
+  local ok=0
+  echo "$log" | grep -qF "$exp1" || ok=1
+  echo "$log" | grep -qF "$exp2" || ok=1
+  local samples
+  samples="$(echo "$log" | sed -n 's/.*ttsSamples=\([0-9]*\).*/\1/p' | tail -1)"
+  [ "${samples:-0}" -gt 1000 ] || ok=1
+  check "$name" "$ok" "expect [$exp1] & [$exp2], ttsSamples=${samples:-0}"
+}
+
 run_file_test "zh_to_en" "test_zh_16k.wav" "zh" "en" "lang=zh->en" "source=今天天气很好，我们出去走走吧。"
 run_file_test "en_to_zh" "test_en_16k.wav" "zh" "en" "lang=en->zh" "source=Hello, how are you today?"
-run_file_test "mixed_auto_switch" "test_zh_en_mix_16k.wav" "zh" "en" "segments=2" "lang=en->zh"
+run_file_test "mixed_auto_switch" "test_zh_en_mix_16k.wav" "zh" "en" "segments=2" "lang=zh->en" "lang=en->zh"
+run_file_test "en_zh_auto_switch" "test_en_zh_mix_16k.wav" "zh" "en" "segments=2" "lang=en->zh" "lang=zh->en"
+run_file_test "short_b_after_a" "test_zh_short_en_16k.wav" "zh" "en" "segments=2" "lang=zh->en" "lang=en->zh"
 run_file_test "noisy_two_turns" "test_zh_noisy_zh_en_16k.wav" "zh" "en" "segments=2" "lang=en->zh"
+run_ptt_test "ptt_en_to_zh" "test_en_16k.wav" "zh" "en" "en" "src=en tgt=zh" "trans=你好"
+run_ptt_test "ptt_zh_to_en" "test_zh_16k.wav" "zh" "en" "zh" "src=zh tgt=en" "trans=It's a nice day"
 run_file_test "zh_to_uz" "test_zh_16k.wav" "zh" "uz" "lang=zh->uz" "source=今天天气很好，我们出去走走吧。"
 run_file_test "uz_to_zh" "test_uz_16k.wav" "zh" "uz" "lang=uz->zh" "source=Salom, qalaysiz?"
 run_text_test "text_en_to_zh" "Where is the nearest hospital?" "zh" "en" "en" "最近的医院"

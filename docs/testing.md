@@ -1,25 +1,32 @@
-# 测试记录 · LocalInterp v0.2.2
+# 测试记录 · LocalInterp v0.3.0
 
 环境：Android 13 x86_64 redroid 模拟器（`emulator-5554`，无真实麦克风/音频设备）；JVM 单测在 开发主机。证据见 `docs/evidence/`。
 
-## 1. 主机 JVM 单测（15/15 通过）
+## 1. 主机 JVM 单测（27/27 通过）
 
 `bash tests/run_unit_tests.sh`：
-- `LanguageGateTest`（10 项）：等待窗时长、LID 判定、低置信度停顿回退、短句回退、长静音丢弃、强制 flush、候选二选一等逻辑（`docs/evidence/unit-tests-v0.2.1.log`）。
+- `LanguageGateTest`（11 项）：等待窗时长、LID 判定、低置信度停顿回退、**短句送 LID（短 English 跟在中文后不再回退成中文）**、长静音丢弃、强制 flush、候选二选一等逻辑。
+- `ScriptCheckTest`（11 项）：zh/en/ru/ja/uz 脚本匹配与拒绝、数字混合、空文本。
+- `TokenizerTest`（5 项）：OPUS-MT 词表、前缀 token、Viterbi 编码/解码、长句截断。
+- 日志：`docs/evidence/unit-tests-v0.3.0.log`。
 - `TokenizerTest`（5 项）：OPUS-MT en-zh / zh-en 词表、`>>cmn_Hans<<` id=5、Viterbi 编码、解码、128 token 截断。
 - host 另用 `TokCheck` 校验 `uz-en` / `en-uz` / `mul-en` / `en-mul` 词表：vocab 64001/64172/64110、pad 64000/64171/64109、`>>uzb_Latn<<` id=908，编码与 Python `tokenizers`/SentencePiece 一致。
 - 主机 `build/host/asr_cli` 校验 6 个 TinyASR 包语言代码：zh(zh-Hans/zh-Hant)、en-ru-uk(en/ru/uk)、uz(en/uz-Latn/uz-Latin-Russian/uz-Cyrl)、ja(ja/ja-Hira/ja-Kana)、en-es-it-pt(en/es/it/pt)、fr-de(fr/de)；tinylid 79 语种含 `uz`/`ja`/`uk` 等。
 - 主机 Python sherpa-onnx 1.13.8 + espeak-ng-data 回环测试 9 语种 Piper 音色：合成 → 16 kHz → TinyASR 识别 + tinylid；uz/ru/uk/es/fr/de 全部正确（LID 0.73–0.94），ja 短句正确（长句语气停顿偏多），zh/en 用 lexicon 正常。
 
-## 2. 模拟器端到端（14/14 通过）
+## 2. 模拟器端到端（18/18 通过）
 
-`bash tests/run_emulator_tests.sh`（APK `dist/test/localinterp-0.2.2-x86_64.apk`；脚本自动 `install -r`，按需解压语言对模型）。日志：`docs/evidence/emulator-test-run-v0.2.2.log`。
+`bash tests/run_emulator_tests.sh`（APK `dist/test/localinterp-0.3.0-x86_64.apk`；脚本自动 `install -r`，按需解压语言对模型）。日志：`docs/evidence/emulator-test-run-v0.3.0.log`。
 
 | 用例 | 输入 | 语言对 | 断言结果 |
 |---|---|---|---|
 | zh_to_en | test_zh_16k.wav | zh/en | lang=zh->en，原文正确，TTS WAV |
 | en_to_zh | test_en_16k.wav | zh/en | lang=en->zh，原文正确 |
 | mixed_auto_switch | test_zh_en_mix_16k.wav | zh/en | **segments=2**（中→英、英→中） |
+| en_zh_auto_switch | test_en_zh_mix_16k.wav（英文在前） | zh/en | **segments=2**（英→中、中→英，验证无先后顺序） |
+| short_b_after_a | test_zh_short_en_16k.wav（中文后跟 0.75 s 短英文） | zh/en | **segments=2**，第二段 en→zh（短句 LID/重试路径） |
+| ptt_en_to_zh | test_en_16k.wav（PTT 固定 src=en） | zh/en | src=en tgt=zh，译文“你好”，TTS 样本 >1000 |
+| ptt_zh_to_en | test_zh_16k.wav（PTT 固定 src=zh） | zh/en | src=zh tgt=en，译文“It's a nice day”，TTS 样本 >1000 |
 | noisy_two_turns | test_zh_noisy_zh_en_16k.wav（底噪 RMS 0.025，1.5 s 间隔） | zh/en | **segments=2**（Silero VAD 下两句都切出） |
 | zh_to_uz | test_zh_16k.wav | zh/uz | lang=zh->uz，译文经 zh-en+en-uz |
 | uz_to_zh | test_uz_16k.wav（Piper 合成乌语） | zh/uz | lang=uz->zh，原文 "Salom, qalaysiz?" |
@@ -38,7 +45,8 @@
 - 语言选择 Bottom Sheet 列出 9 种语言，含 Oʻzbekcha；默认全局语言对 中文 ⇄ English（乌兹别克语可选）；亮/暗主题截图见 `docs/screenshots/`。
 - v0.2.1 布局重构与标准能力：见 `docs/ui-redesign.md`；模拟器无音频设备，语音打断/AEC/AudioFocus 仅编译与回归通过，真机待测。
 - 稳定性：`zipalign -c -P 16`、apksigner v1/v2/v3 校验通过；arm64/x86_64 静态检查见 `docs/evidence/apk-static-check-v0.2.2.log`。
-- v0.2.1 UI：亮/暗主题、底部导航、语言/设置 Bottom Sheet、对话上半屏倒置、同传气泡均由模拟器截图验证（`docs/screenshots/`）；默认语言对 中文 ⇄ English。
+- v0.3.0 UI（模拟器截图 + 触摸注入）：对话页按住上方按钮时仅上方卡片/按钮高亮为实心、下方按钮变淡禁用（修复“点一侧另一侧也被触发”）；松开后自动复位（无麦克风输入时提示没听到声音）；消息结果页上半屏显示 English 原文、下半屏显示中文译文；亮/暗主题与 180° 倒置均验证；同传页运行态脉冲环/停止红按钮正常。
+- 静态检查：`zipalign -c -P 16`、apksigner v1/v2/v3（`docs/evidence/apk-static-check-v0.3.0.log`）。
 
 ## 3. 复现的旧版问题（v0.1 → v0.2 修复验证）
 
@@ -49,7 +57,7 @@
 
 ## 4. 未覆盖 / 待真机
 
-- **Redmi K40 真机**：adb 无线调试未开启，无法安装复测；真机麦克风底噪、扬声器回声、长时间运行、锁屏/后台保活待验证。
+- **Redmi K40 真机**：adb 无线调试未开启，无法安装复测；真机麦克风底噪、扬声器回声、按住说话实时听感、长时间运行、锁屏/后台保活待验证。
 - VAD 阈值（0.5）、等待窗时长（1 s）、切句静音（0.9/1.2 s）基于模拟器 WAV 与合成音；真机可微调。
 - 4 GB 内存机型的实际峰值 RSS 未测（按语言对懒加载与 retain 设计，zh↔uz 预计 0.6–0.8 GB）。
 - 英语/其他语种长句翻译质量、乌兹别克语短句误译（模型能力所限）未做基准评测。

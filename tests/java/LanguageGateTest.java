@@ -38,12 +38,18 @@ public class LanguageGateTest {
     d = g.add(silence(8000)); // 0.5s pause
     check("pause fallback prev en", d.ready && "en".equals(d.lang) && d.reason.equals("fallback"), d.lang + "/" + d.reason);
 
-    // 3. short utterance -> fallback default
+    // 3. short utterance: still asks LID; strong signal wins, weak signal falls back
     g = new LanguageGate(lid(0.9f, 0.05f), new String[]{"zh", "en"}, "zh");
     d = g.add(speech(3200)); // 0.2s
     check("short waits", !d.ready, "early");
     d = g.add(silence(8000));
-    check("short pause fallback default zh", d.ready && "zh".equals(d.lang) && d.reason.equals("fallback"), d.lang + "/" + d.reason);
+    check("short pause uses strong LID", d.ready && "zh".equals(d.lang) && d.reason.equals("lid"), d.lang + "/" + d.reason);
+    // 3b. short English after Chinese: previous was zh but LID says en -> en (old code fell back to zh)
+    g = new LanguageGate(lid(0.05f, 0.80f), new String[]{"zh", "en"}, "zh");
+    g.setPreviousLang("zh");
+    g.add(speech(3200));
+    d = g.add(silence(8000));
+    check("short english after zh picks en", d.ready && "en".equals(d.lang) && d.reason.equals("lid"), d.lang + "/" + d.reason);
 
     // 4. long silence is dropped without decision
     g = new LanguageGate(lid(0.9f, 0.05f), new String[]{"zh", "en"}, "zh");

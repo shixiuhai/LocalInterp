@@ -1,4 +1,4 @@
-# 布局重构调研与设计 · LocalInterp v0.2.2
+# 布局重构调研与设计 · LocalInterp v0.3.0
 
 ## 1. 对 v0.2.0 的诊断（老板反馈“默认不友好、不够现代化”）
 
@@ -132,3 +132,49 @@
 - 文字/按钮对比度与 48dp 触控目标；README/架构/测试文档同步。
 
 > 说明：AEC 与语音打断的最终效果依赖真机硬件回声消除；模拟器无麦克风/扬声器，只能验证编译、状态机和全量回归。
+
+---
+
+## 8. 第三轮：双向自动识别修复 + 对话页按住说话 + 样式打磨（v0.3.0）
+
+### 8.1 本轮问题诊断
+
+| 反馈 | 根因 | 修复 |
+|---|---|---|
+| 中文说出去能译成英文，但说目标语言（英文）译不回中文 | ① `LanguageGate` 对 <450 ms 的短句直接回退 `previousLang`（第一句中文后永远中文）；② LID 低置信时回退上一句，而不是比较 A/B；③ gate 判错后选择的语言包识别不出内容，3.5 s watchdog 直接 `abortSession()` 丢掉整句，没有任何“用另一语种再试一次”的兜底 | 短句送 LID；`AsrStream` 保留本句音频，结束时若空文本/脚本不符/LID 低置信，用另一语种包重放并按 `ScriptCheck` 择优；watchdog 改为 `finishAndEmit()` 走同一兜底 |
+| 对话页点本方按钮，对方按钮也亮起 | v0.2.2 把两侧按钮都绑到同一个“开始/停止自动会话”，`styleTalkMic` 用同一个 `running` 同时重绘两个按钮 | 改为每侧独立的按住说话（PTT）：按下只启动本侧固定语言，状态只作用于被按的一侧，另一侧变淡禁用 |
+| 希望按住输入、松开结束并翻译，而不是点一下开、再点一下关 | 由单个 toggle 会话改成 PTT 状态机（DOWN 录音 / UP 提交）；松开后识别→翻译→对侧显示并朗读 | `Pipeline.startPushToTalk/finishPushToTalk` + `ptt-capture` / `ptt-worker` 线程 |
+| 样式不美观 | 对话页两块纯色矩形、空状态大字重复、缺少激活层次 | 改为圆角卡片分屏、激活侧主色描边/状态点/标签、实心按压按钮、主文字淡入；亮/暗同步 |
+
+### 8.2 本轮调研（2026-12 ～ 2027-01，公开产品与说明）
+
+| 来源 | 关键做法 | 本轮采用 |
+|---|---|---|
+| 小米 AI 翻译 / 小米 14T 官方 FAQ、中文教程 | 两个语言各有自己的麦克风；「阅读 / 直面模式」切换；直面模式上半屏倒置，屏幕像这样更适合面对面 | 上下圆角屏 + 每侧固定语言按钮；中间只留翻转按钮 |
+| Apple 翻译（iPhone 使用手册） | 对话模式显示双方译文气泡；“自动翻译”可免按麦克风；**“面对面”视图让每个人在自己一侧看到对话** | 对话页双方各自一侧看本语言；同传页继续自动检测双向 |
+| DuoTalk / SimpliTalk（App Store，2026） | “Hold to talk, let go, and the translation appears on the other person's side of the screen”；面对面模式旋转上半屏，两人各看各的 | 按住说话、松开后译文出现在**对面一侧**并朗读；上半屏 180° 倒置 |
+| Parley（GitHub，Android 开源面对面翻译） | Hold to speak, release to translate；slide up to cancel；button instructions in both languages；speaking either language translates into the other | 按钮直接写「按住说 English / 按住说 中文」；语言对无先后 |
+| iTrans / FirChat / huiyi / FaceTalk（GitHub/Gitee 2026） | 上半屏倒置；说话者侧只显示自己的转写，听者侧显示译文；按住带呼吸光环/压感缩放；大字号分屏 | 原文显示在说话侧、译文显示在对侧；按下时按钮缩放 0.98 + 实心高亮；卡片描边高亮 |
+| Google 翻译 / LingoLive 等 | 单屏大主按钮 + 状态反馈；Material 3；暗色主题 | 同传页大圆麦克风 + 脉冲环保留；继续遵循系统亮/暗主题、Ripple 与 48dp 触控目标 |
+
+### 8.3 样式与交互决定
+
+- **对话页**：浅灰底上两块白色圆角卡片（26dp），上=「对方 · English」（右角标「对方」，可翻转 180°），下=「我 · 中文」（角标「我」）。卡片内：状态点 + 语言标题 → 大字号主文字（原文或译文）→ 一行说明（“对方说 English · 译文显示在下方” / “译文 · 来自 English”）→ 全宽 54dp 胶囊「按住说 X」。
+- **按压态**：本侧按钮变实心主色 + 白色文字 + 声波图标「松开结束 · 正在听…」，本侧卡片描边与状态点、角标同时变主色；对侧按钮降到 38% 透明度并禁用；中间提示切到「正在听… 松开结束」→「正在识别…」→「正在翻译…」→「正在合成语音…」。
+- **结果态**：说话侧主文字=原文，对侧主文字=译文（淡入 180 ms），角标显示原文/译文来源；原文/译文均以各自语言大字展示。
+- **翻转**：上半屏整体旋转 180°，按钮位于对方视角的顶部，对方可直接按住说话。
+- **入口提示**：标题副文案「按住说，松开翻译 · 上半屏可倒置」；中间提示「按住说话 · 松开翻译」；翻转图标平时 55% 透明度，翻转后 100%。
+
+### 8.4 证据（模拟器 1080×2400）
+
+- `docs/screenshots/main_talk.png`（亮色空状态、圆角分屏）
+- `docs/screenshots/main_talk_holding.png`（按住上方：仅上方激活，下方禁用）
+- `docs/screenshots/main_talk_result.png`（松开后：上方 English 原文、下方 中文译文）
+- `docs/screenshots/main_talk_dark.png`、`docs/screenshots/talk_flip_dark.png`（暗色与 180° 倒置）
+- `docs/screenshots/main_listen.png`、`main_listen_running.png`、`main_listen_dark.png`
+- 测试：JVM 27/27、模拟器 e2e 18/18（`docs/evidence/unit-tests-v0.3.0.log`、`emulator-test-run-v0.3.0.log`）
+
+### 8.5 取舍与后续
+
+- 对话页按下即录、松开才识别，没有实时字幕；这是 PTT 模式的固有延迟（松开后 ASR+MT+TTS 约 1–4 s），换来“绝不会把对侧声音/自己的播报混进来”和零误触。需要实时字幕时用同传页（自动双向、半双工播报）。
+- 模拟器无真实麦克风：PTT 的录音/裁静音/识别通过 `runPttFileTest`（同一 PTT AsrStream 路径）+ 触摸注入验证状态机；真机 K40 需实测按住手感、底噪与翻译时延。

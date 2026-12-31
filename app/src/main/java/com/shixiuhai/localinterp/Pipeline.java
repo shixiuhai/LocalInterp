@@ -16,6 +16,7 @@ import com.shixiuhai.localinterp.audio.AudioPlayer;
 import com.shixiuhai.localinterp.audio.WavUtils;
 import com.shixiuhai.localinterp.core.LanguageGate;
 import com.shixiuhai.localinterp.core.Langs;
+import com.shixiuhai.localinterp.core.ScriptCheck;
 import com.shixiuhai.localinterp.core.Segment;
 import com.shixiuhai.localinterp.core.Vad;
 import com.shixiuhai.localinterp.mt.MtEngine;
@@ -44,6 +45,9 @@ public final class Pipeline {
         void onPartial(String text, String lang);
         void onSegment(Segment segment);
         void onError(String message);
+
+        /** Push-to-talk state changed: holding a side button, or a release is being processed. */
+        void onPttState(boolean holding, boolean busy, String lang);
     }
 
     public static final int MODE_LISTEN = 0;
@@ -86,6 +90,18 @@ public final class Pipeline {
     private volatile int mode = MODE_LISTEN;
     private volatile String pairA = Langs.ZH;
     private volatile String pairB = Langs.EN;
+
+    // Push-to-talk (face-to-face): capture while a side button is held, transcribe in the side's
+    // fixed language after release, translate to the other side's language and speak it.
+    private final ArrayBlockingQueue<PttJob> pttQueue = new ArrayBlockingQueue<>(4);
+    private volatile boolean pttHolding;
+    private volatile boolean pttCancel;
+    private volatile String pttLang;
+    private volatile int pttBusyCount;
+    private volatile float pttLevel;
+    private volatile int pttGeneration;
+    private volatile Thread pttCaptureThread;
+    private Thread pttWorkerThread;
 
     private Thread audioThread;
     private Thread asrThread;
@@ -245,6 +261,22 @@ public final class Pipeline {
         this.pairB = b;
     }
 
+    private static final class PttJob {
+        final int id;
+        final String srcLang;
+        final boolean tts;
+        final List<float[]> chunks;
+        final int generation;
+
+        PttJob(int id, String srcLang, boolean tts, List<float[]> chunks, int generation) {
+            this.id = id;
+            this.srcLang = srcLang;
+            this.tts = tts;
+            this.chunks = chunks;
+            this.generation = generation;
+        }
+    }
+
     private static final class Pending {
         final int id;
         final String lang;
@@ -275,6 +307,7 @@ public final class Pipeline {
         this.saveDir = null;
         this.running = true;
         this.stopRequested = false;
+        cancelPttInternal();
         this.muteMic = false;
         this.ttsPlaying = false;
         this.echoGuardUntilMs = 0L;
@@ -294,6 +327,269 @@ public final class Pipeline {
         audioThread.start();
         asrThread.start();
         mtThread.start();
+    }
+
+    // ---------------------------------------------------------------- push-to-talk
+
+    private void notifyPtt(boolean holding, boolean busy, String lang) {
+        Listener l = listener;
+        if (l != null) l.onPttState(holding, busy, lang);
+    }
+
+    public boolean isPttHolding() {
+        return pttHolding;
+    }
+
+    public boolean isPttBusy() {
+        return pttBusyCount > 0;
+    }
+
+    public String getPttLang() {
+        return pttLang;
+    }
+
+    public float getPttLevel() {
+        return pttLevel;
+    }
+
+    /**
+     * Press-and-hold input for face-to-face talk. Recording starts immediately in the fixed
+     * language of the pressed side (no automatic language guessing), any ongoing playback is
+     * interrupted, and release hands the trimmed utterance to the worker for ASR -> MT -> TTS.
+     */
+    public synchronized boolean startPushToTalk(String srcLang) {
+        if (running) stop();
+        if (pttHolding) return false;
+        if (!Langs.has(srcLang) || (!srcLang.equals(pairA) && !srcLang.equals(pairB))) {
+            srcLang = pairA;
+        }
+        player.stop();
+        pttGeneration++;
+        final int gen = pttGeneration;
+        pttLang = srcLang;
+        pttHolding = true;
+        pttCancel = false;
+        pttLevel = 0f;
+        final boolean useTts = ttsEnabled;
+        final String langFinal = srcLang;
+        notifyPtt(true, pttBusyCount > 0, langFinal);
+        postStatus("正在听" + Langs.name(langFinal) + "… 松开结束");
+        Thread t = new Thread(() -> pttCaptureLoop(gen, langFinal, useTts), "ptt-capture");
+        pttCaptureThread = t;
+        t.start();
+        return true;
+    }
+
+    /** Finger lifted: finish the recording on the capture thread and process the utterance. */
+    public void finishPushToTalk() {
+        if (pttHolding) pttHolding = false;
+    }
+
+    /** Cancel capture/processing (tab switch, stop, leaving the app). */
+    public synchronized void stopPtt() {
+        pttGeneration++;
+        pttHolding = false;
+        pttCancel = true;
+        pttQueue.clear();
+        pttBusyCount = 0;
+        pttLang = null;
+        pttLevel = 0f;
+        player.stop();
+        Thread t = pttCaptureThread;
+        if (t != null && t.isAlive()) {
+            t.interrupt();
+            joinQuietly(t, 600);
+        }
+        pttCaptureThread = null;
+        notifyPtt(false, false, null);
+    }
+
+    private void cancelPttInternal() {
+        pttGeneration++;
+        pttHolding = false;
+        pttCancel = true;
+        pttQueue.clear();
+        pttBusyCount = 0;
+        pttLang = null;
+        pttLevel = 0f;
+    }
+
+    private void pttCaptureLoop(int gen, String srcLang, boolean useTts) {
+        AudioRecord record = null;
+        AcousticEchoCanceler aec = null;
+        try {
+            int minBuf = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT);
+            if (minBuf <= 0) minBuf = 16000 * 2 * 2;
+            record = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16000,
+                    AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
+                    Math.max(minBuf * 2, 16000 * 2));
+            if (record.getState() != AudioRecord.STATE_INITIALIZED) {
+                postError("麦克风初始化失败（AudioRecord state=" + record.getState() + "）");
+                pttHolding = false;
+                notifyPtt(false, pttBusyCount > 0, pttLang);
+                return;
+            }
+            record.startRecording();
+            try {
+                if (AcousticEchoCanceler.isAvailable()) {
+                    aec = AcousticEchoCanceler.create(record.getAudioSessionId());
+                    if (aec != null) aec.setEnabled(true);
+                }
+            } catch (Exception ignored) {
+            }
+            Vad v = ensureVad();
+            if (v != null) v.reset();
+            List<float[]> recorded = new ArrayList<>();
+            int firstSpeech = -1;
+            int lastSpeech = -1;
+            int speechSamples = 0;
+            int total = 0;
+            short[] buf = new short[1600];  // 100 ms
+            while (pttHolding && !pttCancel && gen == pttGeneration && total < 16000 * 30) {
+                int n = record.read(buf, 0, buf.length);
+                if (n <= 0) continue;
+                float[] chunk = new float[n];
+                for (int i = 0; i < n; i++) chunk[i] = buf[i] / 32768.0f;
+                pttLevel = LanguageGate.rms(chunk, 0, n);
+                boolean speech;
+                if (v != null) {
+                    speech = v.isSpeech(chunk);
+                } else {
+                    speech = pttLevel >= 0.012f;
+                }
+                recorded.add(chunk);
+                total += n;
+                if (speech) {
+                    if (firstSpeech < 0) firstSpeech = recorded.size() - 1;
+                    lastSpeech = recorded.size() - 1;
+                    speechSamples += n;
+                }
+            }
+            pttLevel = 0f;
+            if (gen != pttGeneration || pttCancel) return;
+            if (firstSpeech >= 0 && speechSamples >= 1600) {  // at least ~100 ms of speech
+                List<float[]> trimmed = new ArrayList<>(recorded.subList(firstSpeech, lastSpeech + 1));
+                PttJob job = new PttJob(nextSegmentId++, srcLang, useTts, trimmed, gen);
+                pttBusyCount++;
+                if (!pttQueue.offer(job)) {
+                    pttBusyCount = Math.max(0, pttBusyCount - 1);
+                    postStatus("上一次还在处理，请稍后再按");
+                    notifyPtt(false, pttBusyCount > 0, pttLang);
+                } else {
+                    ensurePttWorker();
+                    notifyPtt(false, true, srcLang);
+                    postStatus("正在识别…");
+                }
+            } else {
+                pttHolding = false;
+                postStatus("没听到声音，请按住说话");
+                notifyPtt(false, pttBusyCount > 0, pttLang);
+            }
+        } catch (SecurityException e) {
+            pttHolding = false;
+            postError("没有麦克风权限: " + e.getMessage());
+            notifyPtt(false, pttBusyCount > 0, pttLang);
+        } catch (Exception e) {
+            pttHolding = false;
+            postError("录音失败: " + e.getMessage());
+            notifyPtt(false, pttBusyCount > 0, pttLang);
+        } finally {
+            if (aec != null) {
+                try {
+                    aec.release();
+                } catch (Exception ignored) {
+                }
+            }
+            if (record != null) {
+                try {
+                    record.stop();
+                } catch (Exception ignored) {
+                }
+                try {
+                    record.release();
+                } catch (Exception ignored) {
+                }
+            }
+        }
+    }
+
+    private synchronized void ensurePttWorker() {
+        if (pttWorkerThread != null && pttWorkerThread.isAlive()) return;
+        pttWorkerThread = new Thread(this::pttWorkerLoop, "ptt-worker");
+        pttWorkerThread.setDaemon(true);
+        pttWorkerThread.start();
+    }
+
+    private void pttWorkerLoop() {
+        while (true) {
+            PttJob job;
+            try {
+                job = pttQueue.take();
+            } catch (InterruptedException e) {
+                return;
+            }
+            try {
+                if (job.generation == pttGeneration) runPttJob(job);
+            } catch (Exception e) {
+                if (job.generation == pttGeneration) postError("识别/翻译失败: " + e.getMessage());
+            } finally {
+                pttBusyCount = Math.max(0, pttBusyCount - 1);
+                if (job.generation == pttGeneration) {
+                    notifyPtt(pttHolding, pttBusyCount > 0, pttLang);
+                    if (pttBusyCount == 0 && !pttHolding) postStatus("按住说话，松开翻译");
+                }
+            }
+        }
+    }
+
+    private void runPttJob(PttJob job) throws Exception {
+        String pa = pairA;
+        String pb = pairB;
+        String src = Langs.has(job.srcLang) ? job.srcLang : pa;
+        asr.retain(pa, pb);
+        mt.retainForPair(pa, pb);
+        Set<String> pairLangs = new HashSet<>();
+        pairLangs.add(pa);
+        pairLangs.add(pb);
+        tts.retain(pairLangs);
+        if (!asr.isLoaded()) {
+            postStatus("正在加载识别模型…");
+            asr.ensureLoaded();
+        }
+        if (job.generation != pttGeneration) return;
+        final String[] recognized = {""};
+        AsrStream stream = new AsrStream(pa, pb, src, null, new AsrSink() {
+            @Override
+            public void onStatus(String s) {
+                postStatus(s);
+            }
+
+            @Override
+            public void onPartial(String lang, String text) {
+            }
+
+            @Override
+            public void onLanguage(String lang) {
+            }
+
+            @Override
+            public void onSegment(String lang, String text, long eouAtMs) {
+                recognized[0] = text;
+            }
+        }, true);
+        for (float[] c : job.chunks) {
+            if (job.generation != pttGeneration) return;
+            stream.pushAudio(c);
+        }
+        stream.flush();
+        if (job.generation != pttGeneration) return;
+        String text = recognized[0] == null ? "" : recognized[0].trim();
+        if (text.isEmpty()) {
+            postStatus("没有识别到内容，请重说");
+            return;
+        }
+        deliverSegment(job.id, src, text, System.currentTimeMillis(), job.tts);
     }
 
     private void audioLoop() {
@@ -448,6 +744,20 @@ public final class Pipeline {
         String a = pairA;
         String b = pairB;
         String src = Langs.has(p.lang) ? p.lang : a;
+        deliverSegment(p.id, src, p.text, p.eouAtMs, ttsEnabled);
+        if (running && !stopRequested) {
+            postStatus(mode == MODE_CONVERSATION ? "正在听对话…" : "正在听…");
+        }
+    }
+
+    /**
+     * Shared MT -> TTS -> playback -> Segment delivery. Called from the continuous session worker
+     * and from the push-to-talk worker. The segment is posted before playback starts so the text
+     * is visible while the translated voice is still speaking.
+     */
+    private void deliverSegment(int id, String src, String text, long eouAtMs, boolean useTts) {
+        String a = pairA;
+        String b = pairB;
         String tgt = Langs.other(a, b, src);
         boolean played = false;
         try {
@@ -456,16 +766,16 @@ public final class Pipeline {
             String trans;
             String note = "";
             try {
-                trans = mt.translate(p.text, src, tgt);
+                trans = mt.translate(text, src, tgt);
             } catch (Exception e) {
-                trans = p.text;
+                trans = text;
                 note = "mt-error";
             }
             long mtMs = System.currentTimeMillis() - t0;
 
             long t1 = System.currentTimeMillis();
             TtsEngine.Result audio = null;
-            if (ttsEnabled) {
+            if (useTts) {
                 postStatus("正在合成语音…");
                 try {
                     audio = tts.synthesize(trans, tgt, 1.0f);
@@ -474,8 +784,11 @@ public final class Pipeline {
                 }
             }
             long ttsMs = System.currentTimeMillis() - t1;
-            long e2e = System.currentTimeMillis() - p.eouAtMs;
+            long e2e = System.currentTimeMillis() - eouAtMs;
             int samples = audio == null ? 0 : audio.samples.length;
+
+            Segment seg = new Segment(id, src, tgt, text, trans, mtMs, ttsMs, e2e, samples, note);
+            postSegment(seg);
 
             if (playAudio && audio != null && audio.samples.length > 0) {
                 audioQueue.clear();
@@ -496,13 +809,11 @@ public final class Pipeline {
             }
             if (saveDir != null && audio != null && audio.samples.length > 0) {
                 try {
-                    WavUtils.writeWav(new File(saveDir, "segment_" + p.id + "_" + tgt + ".wav"),
+                    WavUtils.writeWav(new File(saveDir, "segment_" + id + "_" + tgt + ".wav"),
                             audio.samples, audio.sampleRate);
                 } catch (IOException ignored) {
                 }
             }
-            Segment seg = new Segment(p.id, src, tgt, p.text, trans, mtMs, ttsMs, e2e, samples, note);
-            postSegment(seg);
         } finally {
             ttsPlaying = false;
             if (played) {
@@ -512,12 +823,10 @@ public final class Pipeline {
             // Keep turns half-duplex until every queued segment has been spoken.
             muteMic = !mtQueue.isEmpty();
         }
-        if (running && !stopRequested) {
-            postStatus(mode == MODE_CONVERSATION ? "正在听对话…" : "正在听…");
-        }
     }
 
     public synchronized void stop() {
+        stopPtt();
         if (!running && audioThread == null && asrThread == null && mtThread == null) {
             player.stop();
             return;
@@ -586,11 +895,21 @@ public final class Pipeline {
         private boolean finishing;
         private int silenceRun;
         private int pauseLimitSamples;
+        private final boolean ptt;
+        private boolean uncertain;
+        private final List<float[]> uttChunks = new ArrayList<>();
+        private int uttSamples = 0;
+        private static final int MAX_UTT_SAMPLES = 16000 * 15;
 
         AsrStream(String pairA, String pairB, String locked, Vad activeVad, AsrSink sink) {
+            this(pairA, pairB, locked, activeVad, sink, false);
+        }
+
+        AsrStream(String pairA, String pairB, String locked, Vad activeVad, AsrSink sink, boolean ptt) {
             this.pairA = pairA;
             this.pairB = pairB;
             this.locked = locked == null ? LOCK_AUTO : locked;
+            this.ptt = ptt;
             this.sink = sink;
             LanguageGate.Speech speech = activeVad == null ? null : activeVad::isSpeech;
             this.gate = new LanguageGate(asr::lidPredict,
@@ -607,10 +926,20 @@ public final class Pipeline {
 
         void pushAudio(float[] chunk) {
             if (chunk == null || chunk.length == 0) return;
+            if (ptt) {
+                if (session == 0) {
+                    start(LOCK_AUTO.equals(locked) ? pairA : locked);
+                }
+                recordAudio(chunk, chunk.length);
+                feedSamples(chunk, chunk.length);
+                return;
+            }
             if (session == 0) {
                 if (!LOCK_AUTO.equals(locked) && Langs.has(locked)) {
                     if (!gate.isSpeech(chunk)) return;
                     start(locked);
+                    uncertain = false;
+                    recordAudio(chunk, chunk.length);
                     feedSamples(chunk, chunk.length);
                     lastTextMs = System.currentTimeMillis();
                 } else {
@@ -619,14 +948,15 @@ public final class Pipeline {
                         String decided = decodeLid(d.lang);
                         if (decided == null) decided = pairA;
                         start(decided);
-                        sink.onStatus("检测到 " + Langs.name(decided)
-                                + ("fallback".equals(d.reason) ? "（沿用上一句）" : ""));
+                        uncertain = !"lid".equals(d.reason) || d.prob < 0.60f;
+                        recordAudio(d.audio, d.audio.length);
                         feedSamples(d.audio, d.audio.length);
                         silenceRun = 0;
                     }
                 }
             } else {
                 boolean speech = gate.isSpeech(chunk);
+                recordAudio(chunk, chunk.length);
                 feedSamples(chunk, chunk.length);
                 if (session != 0) {
                     silenceRun = speech ? 0 : silenceRun + chunk.length;
@@ -640,6 +970,15 @@ public final class Pipeline {
                     }
                 }
             }
+        }
+
+        private void recordAudio(float[] data, int len) {
+            if (data == null || len <= 0 || uttSamples >= MAX_UTT_SAMPLES) return;
+            int n = Math.min(len, MAX_UTT_SAMPLES - uttSamples);
+            float[] copy = new float[n];
+            System.arraycopy(data, 0, copy, 0, n);
+            uttChunks.add(copy);
+            uttSamples += n;
         }
 
         private void start(String newLang) {
@@ -736,9 +1075,9 @@ public final class Pipeline {
             if (text && (t.length() >= 120 || elapsed >= 8000)) {
                 finishAndEmit();
             } else if (!text && now - lastTextMs >= 3500) {
-                // Language gate picked a wrong language or noise only: release the session and re-arm
-                // the gate so the next real utterance is detected instead of being swallowed.
-                abortSession();
+                // No text from the guessed pack: finalize it, let finishAndEmit retry the other
+                // language on the buffered audio, then re-arm the gate.
+                finishAndEmit();
             }
         }
 
@@ -770,6 +1109,9 @@ public final class Pipeline {
             eouAtMs = 0;
             finishing = false;
             gate.reset();
+            uttChunks.clear();
+            uttSamples = 0;
+            uncertain = false;
         }
 
         private void abortSession() {
@@ -790,6 +1132,8 @@ public final class Pipeline {
             long eou = eouAtMs == 0 ? System.currentTimeMillis() : eouAtMs;
             String langOut = lang;
             String text = "";
+            boolean wasUncertain = uncertain;
+            List<float[]> audioCopy = new ArrayList<>(uttChunks);
             try {
                 try {
                     if (feedLen > 0) {
@@ -807,9 +1151,86 @@ public final class Pipeline {
                 resetState();
                 finishing = false;
             }
+
+            // Bidirectional safety net: if the guessed language produced nothing, text in the wrong
+            // script, or the LID was uncertain, replay the buffered utterance with the other language
+            // pack and keep the plausible result. This is what lets "speak B -> translate to A" work
+            // even when the tiny LID guessed A for a short or accented B sentence.
+            if (!ptt && langOut != null) {
+                String altLang = Langs.other(pairA, pairB, langOut);
+                boolean mismatch = text.isEmpty() || !ScriptCheck.matches(langOut, text);
+                if ((mismatch || wasUncertain) && !audioCopy.isEmpty()) {
+                    String altText = transcribeFresh(audioCopy, altLang);
+                    if (altText != null && !altText.isEmpty()) {
+                        boolean altMatches = ScriptCheck.matches(altLang, altText);
+                        boolean pickAlt = false;
+                        if (text.isEmpty()) {
+                            pickAlt = true;
+                        } else if (mismatch && altMatches) {
+                            pickAlt = true;
+                        } else if (mismatch) {
+                            pickAlt = altText.length() > text.length();
+                        } else if (wasUncertain && altMatches) {
+                            if (!ScriptCheck.matches(langOut, text)) pickAlt = true;
+                            else if (altText.length() >= Math.max(4, (int) (text.length() * 1.2f))) pickAlt = true;
+                        }
+                        if (pickAlt) {
+                            text = altText;
+                            langOut = altLang;
+                        }
+                    }
+                }
+            }
             if (langOut != null) sink.onPartial(langOut, "");
             if (!text.isEmpty() && langOut != null) {
                 sink.onSegment(langOut, text, eou);
+            }
+        }
+
+        /** Replays a finished utterance through a fresh session in the alternative language. */
+        private String transcribeFresh(List<float[]> chunks, String freshLang) {
+            long s = 0;
+            List<AsrEvents.Word> freshCommitted = new ArrayList<>();
+            String[] freshReplaced = {null};
+            try {
+                s = asr.newSession(freshLang);
+                if (s == 0) return "";
+                int cs = Langs.ZH.equals(freshLang) ? 10240 : 5120;
+                float[] buffer = new float[32768];
+                int len = 0;
+                for (float[] c : chunks) {
+                    int off = 0;
+                    while (off < c.length) {
+                        int n = Math.min(buffer.length - len, c.length - off);
+                        System.arraycopy(c, off, buffer, len, n);
+                        len += n;
+                        off += n;
+                        while (len >= cs) {
+                            collectFresh(asr.push(s, buffer, cs), freshCommitted, freshReplaced);
+                            if (len > cs) System.arraycopy(buffer, cs, buffer, 0, len - cs);
+                            len -= cs;
+                        }
+                    }
+                }
+                if (len > 0) {
+                    collectFresh(asr.push(s, buffer, len), freshCommitted, freshReplaced);
+                }
+                collectFresh(asr.finish(s), freshCommitted, freshReplaced);
+                String out = freshReplaced[0] != null && !freshReplaced[0].trim().isEmpty()
+                        ? freshReplaced[0] : AsrEvents.join(freshCommitted);
+                return out == null ? "" : out.trim();
+            } catch (Exception e) {
+                return "";
+            } finally {
+                if (s != 0) asr.freeSession(s);
+            }
+        }
+
+        private void collectFresh(String json, List<AsrEvents.Word> committedOut, String[] replacedOut) {
+            if (json == null || json.length() < 2) return;
+            for (AsrEvents.Event ev : AsrEvents.parse(json)) {
+                if ("commit".equals(ev.type)) committedOut.addAll(ev.words);
+                else if ("replace".equals(ev.type)) replacedOut[0] = ev.text;
             }
         }
 
@@ -952,6 +1373,104 @@ public final class Pipeline {
         log.append("totalMs=").append(System.currentTimeMillis() - tStart).append('\n');
         if (outDir != null) {
             FileOutputStream fos = new FileOutputStream(new File(outDir, "file_test.log"));
+            try {
+                fos.write(log.toString().getBytes("UTF-8"));
+            } finally {
+                fos.close();
+            }
+        }
+        return log.toString();
+    }
+
+    /**
+     * Push-to-talk path test: transcribes a WAV in the explicitly pressed side's language using
+     * the same PTT AsrStream path (no gate), then translates to the other side's language and
+     * synthesizes the reply. Used by the emulator tests because emulators have no live microphone.
+     */
+    public String runPttFileTest(File wav, File outDir, String srcLang, Listener l) throws Exception {
+        if (running) stop();
+        stopPtt();
+        if (l != null) listener = l;
+        if (outDir != null) outDir.mkdirs();
+        if (!Langs.has(srcLang) || (!srcLang.equals(pairA) && !srcLang.equals(pairB))) srcLang = pairA;
+        asr.retain(pairA, pairB);
+        mt.retainForPair(pairA, pairB);
+        Set<String> pairLangs = new HashSet<>();
+        pairLangs.add(pairA);
+        pairLangs.add(pairB);
+        tts.retain(pairLangs);
+        StringBuilder log = new StringBuilder();
+        long t0 = System.currentTimeMillis();
+        postStatus("加载模型…");
+        asr.ensureLoaded();
+        WavUtils.Wav audio = WavUtils.readWav16k(wav);
+        final String[] recognized = {""};
+        AsrStream stream = new AsrStream(pairA, pairB, srcLang, null, new AsrSink() {
+            @Override
+            public void onStatus(String s) {
+            }
+
+            @Override
+            public void onPartial(String lang, String text) {
+            }
+
+            @Override
+            public void onLanguage(String lang) {
+            }
+
+            @Override
+            public void onSegment(String lang, String text, long eouAtMs) {
+                recognized[0] = text;
+            }
+        }, true);
+        final int chunk = 1600;  // same 100 ms chunks as the PTT capture loop
+        for (int off = 0; off < audio.samples.length; off += chunk) {
+            int n = Math.min(chunk, audio.samples.length - off);
+            float[] c = new float[n];
+            System.arraycopy(audio.samples, off, c, 0, n);
+            stream.pushAudio(c);
+        }
+        stream.flush();
+        String text = recognized[0] == null ? "" : recognized[0].trim();
+        String tgt = Langs.other(pairA, pairB, srcLang);
+        String trans = "";
+        String note = "";
+        long mtMs = 0;
+        if (!text.isEmpty()) {
+            long t1 = System.currentTimeMillis();
+            try {
+                trans = mt.translate(text, srcLang, tgt);
+            } catch (Exception e) {
+                trans = text;
+                note = "mt-error:" + e.getMessage();
+            }
+            mtMs = System.currentTimeMillis() - t1;
+        }
+        long ttsMs = 0;
+        int ttsSamples = 0;
+        if (ttsEnabled && !trans.isEmpty()) {
+            long t2 = System.currentTimeMillis();
+            try {
+                TtsEngine.Result r = tts.synthesize(trans, tgt, 1.0f);
+                ttsSamples = r.samples.length;
+                if (outDir != null) WavUtils.writeWav(new File(outDir, "ptt_test_out.wav"), r.samples, r.sampleRate);
+            } catch (Exception e) {
+                note = note.isEmpty() ? "tts-error:" + e.getMessage() : note + "+tts-error";
+            }
+            ttsMs = System.currentTimeMillis() - t2;
+        }
+        log.append("LocalInterp PTT file test\n");
+        log.append("wav=").append(wav.getAbsolutePath()).append('\n');
+        log.append("pair=").append(pairA).append("|").append(pairB).append('\n');
+        log.append("src=").append(srcLang).append(" tgt=").append(tgt).append('\n');
+        log.append("text=").append(text).append('\n');
+        log.append("trans=").append(trans).append('\n');
+        log.append("mtMs=").append(mtMs).append(" ttsMs=").append(ttsMs)
+                .append(" ttsSamples=").append(ttsSamples).append('\n');
+        if (!note.isEmpty()) log.append("note=").append(note).append('\n');
+        log.append("totalMs=").append(System.currentTimeMillis() - t0).append('\n');
+        if (outDir != null) {
+            FileOutputStream fos = new FileOutputStream(new File(outDir, "ptt_test.log"));
             try {
                 fos.write(log.toString().getBytes("UTF-8"));
             } finally {

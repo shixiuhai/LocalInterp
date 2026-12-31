@@ -1,4 +1,4 @@
-# 构建说明 · LocalInterp v0.2.2
+# 构建说明 · LocalInterp v0.3.0
 
 手工 Android 构建（不依赖 Gradle/AndroidX/Kotlin 网络下载）：`aapt2` + `javac` + `d8` + `zipalign -P 16` + `apksigner`。
 
@@ -27,14 +27,14 @@ bash scripts/build_apk.sh arm64-v8a
 
 # 4) 测试
 bash tests/run_unit_tests.sh
-cp dist/localinterp-0.2.2-x86_64.apk dist/test/
+cp dist/localinterp-0.3.0-x86_64.apk dist/test/
 bash tests/run_emulator_tests.sh
 ```
 
 `build_apk.sh` 关键点：
 - Native：`build/jars/ort_classes.jar`（onnxruntime-android-1.32.0.aar）、`third_party/sherpa-onnx-jvm-1.13.8.jar`、`third_party/sherpa-onnx-jni-1.13.8-<abi>.so`（来自 GitHub release 的 static-link tarball）、`build/native/<abi>/libtinyasr_jni.so`、ORT 的 `libonnxruntime.so` + `libonnxruntime4j_jni.so`。
 - 资源：`aapt2 compile/link --java build/gen` 先生成 R.java（供 javac 引用 vector 图标）再编译；APK 中 assets 用 `zip -0` 存储，`zipalign -P 16` 满足 16 KB 页对齐，`apksigner` v1+v2+v3（keystore `deploy/localinterp.keystore`，store/key 密码 `localinterp`）。
-- 版本：`AndroidManifest.xml` versionName 0.2.2 / versionCode 4；输出 `dist/localinterp-0.2.2-<abi>.apk` 与 `.sha256`。
+- 版本：`AndroidManifest.xml` versionName 0.3.0 / versionCode 5；输出 `dist/localinterp-0.3.0-<abi>.apk` 与 `.sha256`。
 
 ## 模型转换（可复现）
 

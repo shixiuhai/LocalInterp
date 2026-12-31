@@ -148,14 +148,34 @@ public final class LanguageGate {
             }
             return Decision.waitDecision();
         }
+        float[] audio = flattenForLid();
         if (pause && speechSamples < SHORT_UTTERANCE_SAMPLES) {
-            // Too short for a reliable LID: keep the previous language (or the default).
-            float[] shortAudio = flattenForLid();
+            // Short utterance: still give tinylid a chance (a short "Hello" after Chinese used to
+            // fall back to Chinese and get dropped); keep the strict weak-LID margin, otherwise
+            // fall back to the previous language.
+            Map<String, Float> shortProbs = lid.predict(audio, audio.length);
+            String sBest = null;
+            float sBestP = -1f, sSecondP = -1f;
+            if (shortProbs != null) {
+                for (String c : candidates) {
+                    Float p = shortProbs.get(c);
+                    float v = p == null ? 0f : p;
+                    if (v > sBestP) {
+                        sSecondP = sBestP;
+                        sBestP = v;
+                        sBest = c;
+                    } else if (v > sSecondP) {
+                        sSecondP = v;
+                    }
+                }
+            }
+            if (sBest != null && sBestP >= 0.10f && sSecondP < sBestP * 0.75f) {
+                return decide(sBest, sBestP, audio, "lid");
+            }
             String fallback = previousLang != null ? previousLang : defaultLang;
-            return decide(fallback, 0f, shortAudio, "fallback");
+            return decide(fallback, Math.max(sBestP, 0f), audio, "fallback");
         }
 
-        float[] audio = flattenForLid();
         Map<String, Float> probs = lid.predict(audio, audio.length);
         String best = null;
         float bestP = -1f;

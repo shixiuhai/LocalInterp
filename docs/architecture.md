@@ -1,4 +1,4 @@
-# 架构设计 · LocalInterp v0.2.2
+# 架构设计 · LocalInterp v0.3.0
 
 ## 1. 总览
 
@@ -102,3 +102,25 @@ AudioRecord 16 kHz PCM16 (200 ms 块)
 - `audioLoop`：`muteMic` 期间只有 `ttsPlaying==true` 才调用 `maybeBargeIn`，其余丢弃；`echoGuardUntilMs` 内丢弃采集块；之后才入 ASR 队列。
 - `maybeBargeIn`：需 `bargeInEnabled && aecEnabled && bargeVad != null`；首块预热；基线 `echoRms` EMA(0.85/0.15)；连续 2 块满足 `VAD ≥0.80` 且 `RMS ≥ max(0.055, echoRms*2.2)` 才触发；触发后停止播放、清空队列、不回放、320 ms 守卫。
 - UI：`buildListenPanel` 底部 `FrameLayout` 三槽（播报图标 / 76dp 圆形麦克风 + `ValueAnimator` 脉冲环 / 对称占位），`startBtn` 为 FrameLayout；`buildTalkPanel` 中间仅自动识别标签 + 翻转按钮，两侧 `micPill()` 由 `styleTalkMic()` 统一切换「说 X / 停止对话」；`updatePulse()` 管理动画；导航标签 `WRAP_CONTENT + Gravity.CENTER` 修复对齐。
+
+## 10. v0.3.0：双向自动检测校验 + 按住说话（PTT）
+
+### 10.1 自动双向识别
+- `LanguageGate`：最短 150–450 ms 的短句不再直接回退上一句，改为调用 tinylid；强信号（≥0.10 且第二候选 <0.75×）直接判定，否则回退。
+- `AsrStream` 记录当前句缓冲音频（≤15 s）和 gate 决策是否低置信。`finishAndEmit()` 结束时：
+  - 文本空、脚本不符（`ScriptCheck.matches(lang, text)` 为假，如 zh 包出拉丁文本或 en 包出汉字）或低置信（reason=fallback 或 prob<0.60）时，用另一语种包对缓冲音频 `transcribeFresh()`；
+  - 空文本 / 脚本不符且另一语种匹配 → 采用另一语种结果；两者都匹配时在低置信下按长度（≥1.2×）择优；
+  - 无文本 watchdog（3.5 s）改为调用 `finishAndEmit()`，从而先尝试另一语种再决定是否放弃，不再直接丢句。
+- 脚本规则见 `core/ScriptCheck`（zh 汉字、ja 汉字/假名、ru/uk 西里尔、uz 拉丁/西里尔、其余拉丁；纯数字视为匹配）。
+
+### 10.2 PTT
+- `Pipeline` 新增：`startPushToTalk(srcLang)`、`finishPushToTalk()`、`stopPtt()`、`isPttHolding()/isPttBusy()/getPttLang()`；`Listener.onPttState(holding,busy,lang)`。
+- 采集线程 `ptt-capture`：按侧语言创建 AudioRecord(+AEC)，100 ms 块；Silero VAD 标记首/末语音块并 trim；松开（`pttHolding=false`）后把裁剪音频与 `PttJob` 入队；≥100 ms 语音才提交，否则提示没听到声音。
+- 工作线程 `ptt-worker`（单线程守护）：`AsrStream(..., ptt=true)` 跳过语言门控与静音切句，直接 push 裁剪音频后 flush；随后复用 `deliverSegment()`（翻译→合成→先 postSegment 再播放→保存 WAV→回声守卫）。
+- `deliverSegment` 抽出后监听模式与 PTT 共用；投递 Segment 提前到播放前，文字更跟手。
+- `stop()`/`startPushToTalk`/`startMic` 通过 `pttGeneration` 取消在途任务；按下新按钮立即 `player.stop()`。
+
+### 10.3 对话 UI
+- `buildTalkPanel` 两块 `roundStroke` 圆角卡片（上=对方 pairB、下=我 pairA）+ 中间提示/翻转栏；每侧 `talkHoldButton` 用 `OnTouchListener`：DOWN→`startPushToTalk(侧语言)`，UP/CANCEL→`finishPushToTalk()`。
+- `onPttState`/本地状态 `talkHoldingSide/talkBusySide` 驱动 `refreshTalkUi()`：仅激活侧卡片描边、圆点、标签与按钮高亮，另一侧 `alpha=0.38` 且 `enabled=false`；彻底消除两侧同时点亮。
+- `onSegment`：按源语言把原文放在说话侧、译文放在对侧，主文字淡入，标题/caption 更新（原文 · X / 译文 · 来自 X）。`FLAG_KEEP_SCREEN_ON` 仅对话页开启。

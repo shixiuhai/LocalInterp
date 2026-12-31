@@ -6,7 +6,7 @@ Android 端完全离线同声传译 App：Silero VAD → TinyASR（6 包，9 语
 
 ## 硬约束（老板多轮确认）
 
-- 模型要打进 APK（不是首次联网下载）；v0.2 APK ≈ 1.09 GiB（arm64 1,165,984,382 B, v0.2.2），解压后 1087.3 MiB；按语言对只解压 320–590 MiB。
+- 模型要打进 APK（不是首次联网下载）；v0.3 APK ≈ 1.09 GiB（arm64 1,166,000,766 B, v0.3.0），解压后 1087.3 MiB；按语言对只解压 320–590 MiB。
 - 不用 llama.cpp；翻译走 ONNX Runtime Android + OPUS-MT/HPLT ONNX；TTS 小：Piper int8 17.8 MiB/音色 + espeak-ng-data 19 MiB。
 - 语言 9 种：zh, en, uz（Latin）, ru, uk, ja, es, fr, de；全局语言对可选乌兹别克语（9 语种列表）；默认 zh↔en。
 - 双向自动：同传永远 auto；面对面对话默认 auto + 可选锁 A/B；不能只输入一种语言。
@@ -19,10 +19,10 @@ Android 端完全离线同声传译 App：Silero VAD → TinyASR（6 包，9 语
 cd LocalInterp
 bash scripts/build_native.sh          # 可选：重编 libtinyasr_jni.so（Rust + NDK）
 python3 scripts/prepare_assets.py     # 模型 hardlink → build/assets + manifest v2（按 group）
-bash scripts/build_apk.sh arm64-v8a   # dist/localinterp-0.2.2-arm64-v8a.apk（手机）
-bash scripts/build_apk.sh x86_64      # dist/localinterp-0.2.2-x86_64.apk（模拟器）
-bash tests/run_unit_tests.sh          # 15 项纯 Java 单测
-bash tests/run_emulator_tests.sh      # Android 模拟器 e2e（emulator-5554，14 项）
+bash scripts/build_apk.sh arm64-v8a   # dist/localinterp-0.3.0-arm64-v8a.apk（手机）
+bash scripts/build_apk.sh x86_64      # dist/localinterp-0.3.0-x86_64.apk（模拟器）
+bash tests/run_unit_tests.sh          # 27 项纯 Java 单测
+bash tests/run_emulator_tests.sh      # Android 模拟器 e2e（emulator-5554，18 项）
 bash scripts/fetch_third_party.sh     # 新机器：下载 ORT AAR + sherpa 1.13.8 jar/jni
 # 下载站：/etc/nginx/conf.d/localinterp.conf（8096）→ dist/
 ```
@@ -53,7 +53,7 @@ bash scripts/fetch_third_party.sh     # 新机器：下载 ORT AAR + sherpa 1.13
 7. **OPUS-MT en→zh 目标语 token** `>>cmn_Hans<<` 必须按 id 插入（en-zh id=5）；`en-mul` 用 `>>rus<<`/`>>jpn<<`/`>>uzb_Latn<<` 等；`decoder_model_merged` 空 past 报错，用 `decoder_model_quantized`。
 8. **aapt2 大资源**：`zip -0` 追加 assets/lib/dex；`zipalign -P 16 -f 4`；JNI `-Wl,-z,max-page-size=16384`。
 9. 模拟器 x86_64 redroid 无音频设备；K40 无线调试关闭，真机待测；`--es` 带空格整条加引号。
-10. `tests/run_emulator_tests.sh` 默认 `dist/test/localinterp-0.2.2-x86_64.apk`；下载页只放 arm64（1.1 GiB，注意 nginx 缓存/磁盘）。
+10. `tests/run_emulator_tests.sh` 默认 `dist/test/localinterp-0.3.0-x86_64.apk`；下载页只放 arm64（1.1 GiB，注意 nginx 缓存/磁盘）。
 
 ## 下一步（P1/P2）
 

@@ -1,4 +1,4 @@
-# 模型与资源清单 · LocalInterp v0.2.2
+# 模型与资源清单 · LocalInterp v0.3.0
 
 所有模型打进 APK（`assets/models/`，Stored），首次使用某语言对时按 `manifest.json`（v2，带 group）**按需解压**到 `filesDir/models/` 并做 SHA-256 校验。
 `scripts/prepare_assets.py` 生成 **413 个文件，解压后 1,140,110,150 B（1087.3 MiB）**；APK 约 1.1 GiB。
@@ -73,5 +73,5 @@
 ## 5. 校验
 
 - `build/assets/models/manifest.json`：`version=2`，每项 `asset/out/gzip/size/sha256/group`。
-- APK SHA-256：arm64 `6caf6e7ec189b66acd61f9b46327b4f2946a4c36235f9f06a2190b182423cee6`；x86_64 `e6ea3c20c8baa7ee5bbcb07f78c66c283e7e865a34233b9f0fcee7748b68efb0`。
+- APK SHA-256：arm64 `3b83c8ac5dff564b51459b53e9e0e416828ce00a35ac385028a68726727dbd1a`；x86_64 `68dcb5418ecdcfea86f003d67b6cb07b8e53741dfd372ce043f97f028ac59f17`。
 - 替换模型后重跑 `python3 scripts/prepare_assets.py` 再 `scripts/build_apk.sh <abi>`。

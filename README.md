@@ -1,19 +1,23 @@
-# 本地同传 · LocalInterp v0.2.2
+# 本地同传 · LocalInterp v0.3.0
 
 **手机端完全离线的语音同声传译**：Silero VAD 人声检测 → 语言等待窗（tinylid）→ TinyASR 流式识别 → 机器翻译（OPUS-MT / HPLT int8，ONNX Runtime）→ Piper VITS int8 语音合成（sherpa-onnx）。模型全部打进 APK，不联网、不上传音频。
 
 - **9 种语言**：中文、English、Oʻzbekcha（乌兹别克语）、Русский、Українська、日本語、Español、Français、Deutsch
 - **全局语言对**：顶部胶囊 `中文 ⌄ ⇄ English ⌄` 任选 A/B 两种语言；**默认 中文 ⇄ English**，乌兹别克语等 8 种其他语言在底部弹层直接可选；说话自动识别是 A 还是 B，**自动译成另一种语言并播报**（双向）
-- **现代布局与自然交互（v0.2.2 二轮重构）**：底部导航（同传 / 对话 / 文本，图标与文字对齐）、语言对胶囊、**同传底部居中大圆形麦克风**（运行时脉冲环 + 变红停止）、同传聊天气泡、面对面对话上下分屏 + 两侧「说 X」即开始/停止 + 上半屏倒置、文本翻译大输入卡、Bottom Sheet 选语言/设置、vector 图标 + Ripple、跟随系统亮/暗主题；调研与设计见 [docs/ui-redesign.md](docs/ui-redesign.md)
+- **现代布局与自然交互（v0.3.0 三轮重构）**：底部导航（同传 / 对话 / 文本）、语言对胶囊、**同传底部居中大圆形麦克风**（脉冲环 + 变红停止）、同传聊天气泡；**面对面对话 = 上下两块圆角屏 + 每侧「按住说 X」**：按下只激活本侧固定语言，松开才识别→翻译→在对面屏显示并朗读，另一侧按钮不会跟着亮；上半屏可 180° 倒置；文本翻译大输入卡、Bottom Sheet 选语言/设置、vector 图标 + Ripple、跟随系统亮/暗主题；调研与设计见 [docs/ui-redesign.md](docs/ui-redesign.md)
 - **标准能力**：Silero VAD 人声检测（默认开）；**半双工防自环**（句子结束→翻译→合成→播报→400 ms 尾音期间，播报音频绝不进入识别）；**语音打断（需 AEC，默认开可关）**；AudioFocus；前台服务通知栏「停止」；按语言对按需解压模型
 - 不用 llama.cpp / GGUF / GPU / NPU / Google 服务；Android 8.0+、arm64-v8a
 - APK 约 **1.09 GiB**；首次使用某语言对只解压该 pair 模型（默认 zh↔en 约 373 MiB，zh↔uz 约 590 MiB）
 
-| 亮色 · 同传 | 同传运行中 | 亮色 · 对话 | 亮色 · 文本 |
+| 亮色 · 同传 | 同传运行中 | 亮色 · 接受文本翻译 | 亮色 · 文本 |
 |---|---|---|---|
 | ![同传](docs/screenshots/main_listen.png) | ![运行](docs/screenshots/main_listen_running.png) | ![对话](docs/screenshots/main_talk.png) | ![文本](docs/screenshots/main_read.png) |
 
-| 语言选择 Bottom Sheet | 设置 Bottom Sheet | 暗色模式 |
+| 对话 · 按住说 English（仅本侧激活） | 对话 · 松开后结果 | 对话 · 暗色 | 倒置暗色 |
+|---|---|---|---|
+| ![按住](docs/screenshots/main_talk_holding.png) | ![结果](docs/screenshots/main_talk_result.png) | ![对话暗色](docs/screenshots/main_talk_dark.png) | ![倒置](docs/screenshots/talk_flip_dark.png) |
+
+| 语言选择 Bottom Sheet | 设置 Bottom Sheet | 暗色同传 |
 |---|---|---|
 | ![语言](docs/screenshots/language_picker.png) | ![设置](docs/screenshots/settings_sheet.png) | ![暗色](docs/screenshots/main_listen_dark.png) |
 
@@ -24,16 +28,16 @@
 - GitHub 仓库：**<https://github.com/shixiuhai/LocalInterp>**（源码/文档/Release；模型与 APK 不入库）
 - 局域网下载站（内网）：见发布说明；下载页与直链由 nginx 提供（`dist/`）。
 
-- arm64：`1,165,984,382 B`（约 1.09 GiB），SHA-256 `6caf6e7ec189b66acd61f9b46327b4f2946a4c36235f9f06a2190b182423cee6`
-- x86_64：`1,178,198,642 B`，SHA-256 `e6ea3c20c8baa7ee5bbcb07f78c66c283e7e865a34233b9f0fcee7748b68efb0`
+- arm64：`1,166,000,766 B`（约 1.09 GiB），SHA-256 `3b83c8ac5dff564b51459b53e9e0e416828ce00a35ac385028a68726727dbd1a`
+- x86_64：`1,178,215,026 B`，SHA-256 `68dcb5418ecdcfea86f003d67b6cb07b8e53741dfd372ce043f97f028ac59f17`
 - 要求：Android 8.0（API 26）及以上、arm64-v8a；安装前预留约 **2.5 GB**（APK 约 1.1 GiB + 首次解压 320–590 MiB）；切换语言对只补解压新模型。
-- 测试状态：Android 13 x86_64 模拟器 e2e **14/14** 通过、JVM 单测 **15/15**；**Redmi K40 真机尚未连上 adb，真机麦克风/扬声器/语音打断待复测**（见 [docs/testing.md](docs/testing.md)）。
+- 测试状态：Android 13 x86_64 模拟器 e2e **18/18** 通过、JVM 单测 **27/27**；**Redmi K40 真机尚未连上 adb，真机麦克风/扬声器/语音打断待复测**（见 [docs/testing.md](docs/testing.md)）。
 
 ## 2. 使用说明
 
 1. **选语言对**：点顶部语言胶囊（中文 / English / …），底部弹层列出 9 种语言（中文、English、Oʻzbekcha、Русский、Українська、日本語、Español、Français、Deutsch）；`⇄` 交换。选择保存为全局语言对，所有模式共用。默认 **中文 ⇄ English**。
 2. **同传**（底部第一个 Tab）：点底部居中的大圆形麦克风开始（运行时显示脉冲环并变红为停止）。说 A 语言 → 译文与播报自动是 B；对方说 B → 自动识别为 B，译文与播报切回 A。说话时显示实时卡，句末收入左下原文 / 右下译文的聊天气泡。**播报期间为半双工**：播报音频不会进入识别（句子结束→翻译→合成→播报→400 ms 尾音全程静音），带 AEC 的设备可直接开口打断播报。
-3. **对话**（底部第二个 Tab）：手机放中间；始终自动双向识别。上半屏是对方（B 侧）的译文大卡，点中间翻转图标可 180° 倒置给对方看；下半屏是 A 侧。两侧各有一个「说 X」胶囊，点任一侧即开始（运行时变红为「停止对话」）；检测到某侧说话时该侧标题显示「正在说…」。
+3. **对话**（底部第二个 Tab，面对面对话）：手机放中间。上半屏给对面（English，可点中间翻转图标 180° 倒置），下半屏给自己（中文）。**每侧一个「按住说 X」按钮**：按住时只激活本侧并录该侧语言（按钮变实心、本侧卡片描边高亮、另一侧变淡禁用），松开后立即识别→翻译→在对面那一侧大字显示并朗读。两侧语言没有先后：对面说 English 译成中文显示/朗读在下半屏，自己说中文译成 English 显示/朗读在上半屏。
 4. **文本**（底部第三个 Tab）：选择 `A → B` 或 `B → A`，输入文字 →「翻译并朗读」或「仅朗读」；结果保存为 `text_test_out.wav`。调试 WAV 文件测试在右上角设置 →「调试：WAV 文件测试」。
 5. **设置**（右上角图标）：语言 A/B、交换、语音播报开关、语音打断播报（VAD）开关、调试 WAV、关于。
 
@@ -50,7 +54,8 @@
 | **AudioFocus** | 播报请求 `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`；被电话/其他音频抢焦点立即停止；播完释放 |
 | **前台服务** | microphone + mediaPlayback 类型；通知「停止」动作一键结束并释放麦克风 |
 | **会话恢复** | 无文本 3.5 s 自动放弃会话并重听；所有结束/异常路径 `try/finally` 复位；半双工 `muteMic` 必复位；AudioPlayer 每播放独立取消令牌 + `onDone` 必回调 |
-| **双向语言检测** | 全局 pair {A,B} 候选；tinylid 概率 ≥0.30 判定，或 ≥0.05 且 ≥ 另一候选 1.33 倍弱判定；否则停顿/超时回退上一句 |
+| **双向语言检测** | 全局 pair {A,B} 候选：tinylid ≥0.30 判定，或 ≥0.05 且 ≥ 另一候选 1.33 倍弱判定；短句（150–450 ms）也送 LID（不再直接沿用上一句）；停顿/超时低置信回退上一句。**外加 ASR 校验**：识别结果与语种脚本不符、无文本或 LID 低置信时，用另一语种语言包重放同一段音频，按脚本匹配/长度择优——避免 B 语言被误判成 A 后整句丢失 |
+| **按住说话（PTT）** | 对话页每侧固定语言录音；按下只启动本侧，松开才进入识别/翻译/合成；Silero VAD 自动裁掉首尾静音；与半双工播报互斥（按下会立即停止上一段播报）；最长 30 s，说完自动复位 |
 | **模型按需** | manifest v2 按 group 只解压当前 pair；运行时 `retain` 释放不用的 ASR 包/音色/MT 方向 |
 
 ## 4. 本次修复与变更（v0.1 → v0.2.x）
@@ -58,6 +63,7 @@
 - v0.2.0：9 语种全链路、全局语言对、双向自动、Silero VAD + 会话回收 + AudioPlayer/muteMic 修复、多语种/9 音色（sherpa-onnx 1.13.8 + espeak-ng-data）、HPLT uz↔en ONNX、布局第一版。
 - v0.2.1：默认语言对改为 **中文 ⇄ English**（乌兹别克语可选）；布局按调研重构；新增 AudioFocus + 通知栏停止。
 - v0.2.2：修复播放自环（半双工 + 400 ms 尾音守卫 + 打断不回放 + AEC 要求）；第二轮交互自然化（大圆形麦克风 + 脉冲环、对话页两侧麦克风即开始/停止并去掉重复控制、底部导航图标与文字对齐）；全部测试复跑通过。
+- v0.3.0：**双向自动检测修复**（短句 LID + 低置信/脚本不符时用另一语种重新识别，说 A→B、说 B→A 不再依赖手动切换）；**对话页改为按住说话**（松开即翻译并朗读，按下只激活本侧，修复“一侧按钮点亮另一侧”）；对话页圆角分屏卡片 + 激活高亮 + 亮/暗重绘；测试扩到 JVM 27、模拟器 e2e 18。
 
 ## 5. 技术栈（全部离线）
 
@@ -70,7 +76,7 @@
 | 语音合成 | **Piper VITS int8** × 9 语种 + **espeak-ng-data**；sherpa-onnx **1.13.8** | 17.8 MiB / 音色 + 19 MiB | 各音色 CC0 / CC-BY 4.0 / Apache-2.0；espeak-ng-data GPL-3.0 |
 | 运行时 | ONNX Runtime Android 1.32.0（Java API）；sherpa-onnx 1.13.8 | — | MIT / Apache-2.0 |
 
-**链路**：`AudioRecord 16 kHz (+AEC) → Silero VAD → LanguageGate → TinyASR → MT（直译或经英语中转）→ Piper TTS → AudioTrack（AudioFocus；播报中 VAD 打断）`。
+**链路**：`AudioRecord 16 kHz (+AEC) → Silero VAD → LanguageGate → TinyASR（+ 另一语种脚本校验重试）→ MT（直译或经英语中转）→ Piper TTS → AudioTrack（AudioFocus；播报中 VAD 打断）`；对话页为 `按住录音（固定侧语言）→ 松开 → TinyASR → MT → Piper → 另一侧显示+朗读`。
 **明确没有用**：llama.cpp、GGUF、edge-tts、NLLB、Google 服务、GPU/NPU。
 
 ## 6. 目录结构
@@ -101,10 +107,10 @@ bash scripts/fetch_third_party.sh                 # ORT AAR + sherpa 1.13.8（Ti
 # 模型：按 docs/models.md 准备 models/（TinyASR 包、OPUS-MT/HPLT ONNX、Piper 音色）
 python3 scripts/prepare_assets.py
 bash scripts/build_native.sh                      # 可选；重编 libtinyasr_jni.so（Rust + NDK）
-bash scripts/build_apk.sh x86_64                  # dist/localinterp-0.2.2-x86_64.apk
-bash scripts/build_apk.sh arm64-v8a               # dist/localinterp-0.2.2-arm64-v8a.apk
-bash tests/run_unit_tests.sh                      # 15 项 JVM 单测
-bash tests/run_emulator_tests.sh                  # 模拟器 e2e（14 项）
+bash scripts/build_apk.sh x86_64                  # dist/localinterp-0.3.0-x86_64.apk
+bash scripts/build_apk.sh arm64-v8a               # dist/localinterp-0.3.0-arm64-v8a.apk
+bash tests/run_unit_tests.sh                      # 27 项 JVM 单测
+bash tests/run_emulator_tests.sh                  # 模拟器 e2e（18 项）
 ```
 
 详见 [docs/build.md](docs/build.md)、[docs/testing.md](docs/testing.md)、[docs/models.md](docs/models.md)、[docs/ui-redesign.md](docs/ui-redesign.md)。
