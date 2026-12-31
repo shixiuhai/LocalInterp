@@ -1,88 +1,155 @@
-# 测试记录 · LocalInterp v0.5.0
+# Testing
 
-环境：Android 13 x86_64 redroid 模拟器（`emulator-5554`，无真实麦克风/音频设备）；JVM 单测在 开发主机。证据见 `docs/evidence/`。
+This document describes the test layers, how to run them, and the results measured for version 0.5.0.
 
-## 1. 主机 JVM 单测（36/36 通过）
+## 1. Environment
 
-`bash tests/run_unit_tests.sh`：
-- `LanguageGateTest`（11 项）：等待窗时长、LID 判定、低置信度停顿回退、**短句送 LID（短 English 跟在中文后不再回退成中文）**、长静音丢弃、强制 flush、候选二选一等逻辑。
-- `ScriptCheckTest`（11 项）：zh/en/ru/ja/uz 脚本匹配与拒绝、数字混合、空文本。
-- `LangArbiterTest`（9 项）：中文正确高覆盖 vs 英文更长幻觉保持中文；英文低覆盖幻觉切回中文；脚本不符切换；双方脚本合法时覆盖率差 ≥0.15 才切换；空文本/双方不符/覆盖率接近等。
-- `TokenizerTest`（5 项）：OPUS-MT 词表、前缀 token、Viterbi 编码/解码、长句截断。
-- 日志：`docs/evidence/unit-tests-v0.3.1.log`。
-- `TokenizerTest`（5 项）：OPUS-MT en-zh / zh-en 词表、`>>cmn_Hans<<` id=5、Viterbi 编码、解码、128 token 截断。
-- host 另用 `TokCheck` 校验 `uz-en` / `en-uz` / `mul-en` / `en-mul` 词表：vocab 64001/64172/64110、pad 64000/64171/64109、`>>uzb_Latn<<` id=908，编码与 Python `tokenizers`/SentencePiece 一致。
-- 主机 `build/host/asr_cli` 校验 6 个 TinyASR 包语言代码：zh(zh-Hans/zh-Hant)、en-ru-uk(en/ru/uk)、uz(en/uz-Latn/uz-Latin-Russian/uz-Cyrl)、ja(ja/ja-Hira/ja-Kana)、en-es-it-pt(en/es/it/pt)、fr-de(fr/de)；tinylid 79 语种含 `uz`/`ja`/`uk` 等。
-- 主机 Python sherpa-onnx 1.13.8 + espeak-ng-data 回环测试 9 语种 Piper 音色：合成 → 16 kHz → TinyASR 识别 + tinylid；uz/ru/uk/es/fr/de 全部正确（LID 0.73–0.94），ja 短句正确（长句语气停顿偏多），zh/en 用 lexicon 正常。
+- JVM unit tests run on the development host with JDK 17.
+- End-to-end and UI tests run on an Android 13 x86_64 emulator (`emulator-5554`). The emulator has no physical microphone or speaker, so audio paths are exercised with WAV fixtures and the app's deterministic test entry points.
+- Performance and memory figures come from the same x86_64 emulator, whose CPU is slower than a phone.
 
-## 2. 模拟器端到端（28/28 通过）
+## 2. JVM unit tests (36/36 passing)
 
-`bash tests/run_emulator_tests.sh`（APK `dist/test/localinterp-0.5.0-x86_64.apk`；脚本自动 `install -r`，按需解压语言对模型）。日志：`docs/evidence/emulator-test-run-v0.5.0.log`。
+Command:
 
-| 用例 | 输入 | 语言对 | 断言结果 |
+```bash
+bash tests/run_unit_tests.sh
+```
+
+| Test class | Cases | Coverage |
+|---|---:|---|
+| `LanguageGateTest` | 11 | Wait-window timing, LID decisions within a pair, low-confidence pause fallback, short-utterance LID, long-silence discard, forced flush, two-candidate ratio rule |
+| `ScriptCheckTest` | 11 | Script matching for zh, en, ru, ja and uz; mixed digits; empty text |
+| `LangArbiterTest` | 9 | Correct high-coverage Chinese against a longer English hallucination; low-coverage English hallucination switched to Chinese; script mismatch; coverage gap threshold 0.15; empty text; both mismatched; close coverage |
+| `TokenizerTest` | 5 | OPUS-MT vocabulary, prefix token `>>cmn_Hans<<`, Viterbi encode and decode, 128-token truncation |
+
+The host also has a TinyASR CLI check (`tests/asr_cli.c`) that verifies the language codes of all six packs and confirms that tinylid includes `uz`, `ja`, `uk` and the other required classes. During model preparation, tokenizers were compared with Python `tokenizers` / SentencePiece outputs.
+
+## 3. Emulator end-to-end tests (28/28 passing)
+
+Command:
+
+```bash
+bash tests/run_emulator_tests.sh
+```
+
+The script installs `dist/test/localinterp-0.5.0-x86_64.apk` (override with `APK=...`), pushes WAV fixtures and starts `MainActivity` with `autotest` extras. File tests require the expected language direction, source or translation substrings, a `ttsOutSec=` log line and an output WAV larger than 10,000 bytes. PTT tests additionally require `events=recognized,translated,segment` and at least 1,000 synthesized samples. Text tests require the expected substring, a `ttsOut=` log line and an output WAV larger than 10,000 bytes.
+
+| Case | Input | Pair | Assertion |
 |---|---|---|---|
-| zh_to_en | test_zh_16k.wav | zh/en | lang=zh->en，原文正确，TTS WAV |
-| en_to_zh | test_en_16k.wav | zh/en | lang=en->zh，原文正确 |
-| mixed_auto_switch | test_zh_en_mix_16k.wav | zh/en | **segments=2**（中→英、英→中） |
-| en_zh_auto_switch | test_en_zh_mix_16k.wav（英文在前） | zh/en | **segments=2**（英→中、中→英，验证无先后顺序） |
-| short_b_after_a | test_zh_short_en_16k.wav（中文后跟 0.75 s 短英文） | zh/en | **segments=2**，第二段 en→zh（短句 LID/重试路径） |
-| ptt_en_to_zh | test_en_16k.wav（PTT 固定 src=en） | zh/en | src=en tgt=zh，译文“你好”，TTS 样本 >1000 |
-| ptt_zh_to_en | test_zh_16k.wav（PTT 固定 src=zh） | zh/en | src=zh tgt=en，译文“It's a nice day”，TTS 样本 >1000 |
-| wrong_gate_zh_as_en | test_zh_16k.wav，强制 lock=en（模拟门控把中文判成英文） | zh/en | 仲裁纠正回 **zh→en**，原文中文、译文英文 |
-| wrong_gate_en_as_zh | test_en_16k.wav，强制 lock=zh（模拟门控把英文判成中文） | zh/en | 仲裁纠正回 **en→zh**，原文英文、译文中文 |
-| four_turns_zh_en | test_zh_en_zh_en_16k.wav（4 轮交替） | zh/en | **segments=4**，严格顺序 zh→en,en→zh,zh→en,en→zh |
-| zh_noisy10 / en_noisy10 | 10 dB 白噪声版本 | zh/en | 1 段，方向与源文正确 |
-| noise_only_silence | 5 s 低噪纯背景 | zh/en | **segments=0**，不产生幻觉段 |
-| ptt_zh_to_uz / ptt_uz_to_zh | 固定侧 PTT + 中乌双向 | zh/uz | src/tgt 正确、译文正确、回调顺序 recognized→translated→segment |
-| noisy_two_turns | test_zh_noisy_zh_en_16k.wav（底噪 RMS 0.025，1.5 s 间隔） | zh/en | **segments=2**（Silero VAD 下两句都切出） |
-| zh_to_uz | test_zh_16k.wav | zh/uz | lang=zh->uz，译文经 zh-en+en-uz |
-| uz_to_zh | test_uz_16k.wav（Piper 合成乌语） | zh/uz | lang=uz->zh，原文 "Salom, qalaysiz?" |
-| text_en_to_zh | Where is the nearest hospital? | zh/en | 最近的医院 |
-| text_zh_to_en | 请问最近的地铁站在哪里？ | zh/en | subway station |
-| text_zh_to_uz | 今天天气很好，我们出去走走吧。 | zh/uz | Yaxshi kun…（经英语中转） |
-| text_en_to_uz | Where is the train station? | en/uz | Temir yo'l（HPLT en→uz） |
-| text_uz_to_zh | Salom, qalaysiz? | zh/uz | src=uz tgt=zh（HPLT uz→en + zh-en） |
-| text_en_to_ru | Hello, how are you today? | en/ru | как ты（mul，ru_RU-denis 音色） |
-| text_en_to_ja | Hello, how are you today? | en/ja | 今日は（mul，ja_JP-kokoro） |
-| text_en_to_de | Where is the train station? | en/de | Bahnhof（mul，de_DE-kerstin） |
-| text_en_to_es | Where is the nearest hospital? | en/es | hospital（mul，es_ES-carlfm） |
-| text_en_to_fr | Where is the nearest hospital? | en/fr | hôpital（mul，fr_FR-siwis） |
+| `zh_to_en` | `test_zh_16k.wav` | zh/en | `lang=zh->en`, Chinese source text |
+| `en_to_zh` | `test_en_16k.wav` | zh/en | `lang=en->zh`, `Hello, how are you today?` |
+| `mixed_auto_switch` | `test_zh_en_mix_16k.wav` | zh/en | `segments=2`, includes `zh->en` and `en->zh` |
+| `en_zh_auto_switch` | `test_en_zh_mix_16k.wav` | zh/en | `segments=2` in English-first order |
+| `short_b_after_a` | `test_zh_short_en_16k.wav` | zh/en | `segments=2`, short second utterance detected as English |
+| `noisy_two_turns` | `test_zh_noisy_zh_en_16k.wav` | zh/en | `segments=2`, includes `en->zh` |
+| `wrong_gate_zh_as_en` | `test_zh_16k.wav`, forced `lock=en` | zh/en | Arbitration returns `lang=zh->en` with Chinese source |
+| `wrong_gate_en_as_zh` | `test_en_16k.wav`, forced `lock=zh` | zh/en | Arbitration returns `lang=en->zh` with English source |
+| `four_turns_zh_en` | `test_zh_en_zh_en_16k.wav` | zh/en | `segments=4`, sequence `zh->en,en->zh,zh->en,en->zh` |
+| `zh_noisy10` | `test_zh_noisy10_16k.wav` | zh/en | `lang=zh->en`, Chinese source substring |
+| `en_noisy10` | `test_en_noisy10_16k.wav` | zh/en | `lang=en->zh`, English source substring |
+| `noise_only_silence` | `test_noise_only_5s_16k.wav` | zh/en | `segments=0` and no `lang=` line |
+| `ptt_en_to_zh` | `test_en_16k.wav`, PTT `src=en` | zh/en | `src=en tgt=zh`, translation `你好`, callback order |
+| `ptt_zh_to_en` | `test_zh_16k.wav`, PTT `src=zh` | zh/en | `src=zh tgt=en`, translation `It's a nice day`, callback order |
+| `ptt_zh_to_uz` | `test_zh_16k.wav`, PTT `src=zh` | zh/uz | Translation starts with `Bu juda yaxshi kun`, callback order |
+| `ptt_uz_to_zh` | `test_uz_16k.wav`, PTT `src=uz` | zh/uz | `src=uz tgt=zh`, translation `你好`, callback order |
+| `zh_to_uz` | `test_zh_16k.wav` | zh/uz | `lang=zh->uz`, translation starts with `Bu juda yaxshi kun` (zh-en + en-uz) |
+| `uz_to_zh` | `test_uz_16k.wav` | zh/uz | `lang=uz->zh`, source `Salom, qalaysiz?`, translation `你好` |
+| `text_en_to_zh` | Where is the nearest hospital? | zh/en | Translation contains `最近的医院` |
+| `text_zh_to_en` | 请问最近的地铁站在哪里？ | zh/en | Translation contains `subway station` |
+| `text_zh_to_uz` | 今天天气很好，我们出去走走吧。 | zh/uz | Translation contains `yaxshi kun` |
+| `text_en_to_uz` | Where is the train station? | en/uz | Translation contains `Temir yo'l` |
+| `text_uz_to_zh` | Salom, qalaysiz? | zh/uz | Source `uz`, translation contains `你好` |
+| `text_en_to_ru` | Hello, how are you today? | en/ru | Translation contains `как дела` |
+| `text_en_to_ja` | Hello, how are you today? | en/ja | Translation contains `こんにちは` |
+| `text_en_to_de` | Where is the train station? | en/de | Translation contains `Bahnhof` |
+| `text_en_to_es` | Where is the nearest hospital? | en/es | Translation contains `hospital` |
+| `text_en_to_fr` | Where is the nearest hospital? | en/fr | Translation contains `hôpital` |
 
-补充手工验证（同一 x86_64 包）：
-- `text_tts`（英文仅朗读）：27556 样本 / 22.05 kHz（修复 1.13.8 下 lexicon 只出 4096 样本的问题）。
-- `zh/en/ru` TTS 音频长度正常（19k–47k 样本）；pair 切换触发按需解压（如 en/ja 只补 asr:ja + tts:ja）。
-- 语言选择 Bottom Sheet 列出 9 种语言，含 Oʻzbekcha；默认全局语言对 中文 ⇄ English（乌兹别克语可选）；亮/暗主题截图见 `docs/screenshots/`。
-- v0.2.1 布局重构与标准能力：见 `docs/ui-redesign.md`；模拟器无音频设备，语音打断/AEC/AudioFocus 仅编译与回归通过，真机待测。
-- 稳定性：`zipalign -c -P 16`、apksigner v1/v2/v3 校验通过；arm64/x86_64 静态检查见 `docs/evidence/apk-static-check-v0.2.2.log`。
-- v0.3.0 UI（模拟器截图 + 触摸注入）：对话页按住上方按钮时仅上方卡片/按钮高亮为实心、下方按钮变淡禁用（修复“点一侧另一侧也被触发”）；松开后自动复位（无麦克风输入时提示没听到声音）；消息结果页上半屏显示 English 原文、下半屏显示中文译文；亮/暗主题与 180° 倒置均验证；同传页运行态脉冲环/停止红按钮正常。
-- 静态检查：`zipalign -c -P 16`、apksigner v1/v2/v3（`docs/evidence/apk-static-check-v0.5.0.log`）。
-- v0.5.0 质量优先模型矩阵（16 专用方向 + 全向 beam=4）下 e2e 仍 **28/28**、UI **25/25**；72 方向 chrF 矩阵平均 88.0（`docs/evidence/mt-matrix-v0.5.0.md`、`quality-v0.5.0.md`）；时延/内存见 `performance-v0.5.0.md`。
+Fixtures are generated by `tests/make_fixtures.py`. The set includes a four-turn alternating file, 10 dB white-noise variants, a two-turn noisy file, a short English segment after Chinese, and a five-second background-noise-only file.
 
-## 2.1 模拟器 UI 交互测试（25/25 通过）
+## 4. Emulator UI tests (25/25 passing)
 
-`python3 tests/run_ui_tests.py`（uiautomator + `input motionevent`，关闭系统动画缩放使无限脉冲动画不再阻塞 dump）：
+Command:
 
-- 同传启停：`开始同传` → 运行中 content-desc 变 `停止同传` → 停止复位。
-- 对话 PTT：按住上方仅上方出现「松开结束 · 正在听…」且下方 `enabled=false`；按住下方对称；滑出按钮出现「松开取消」、松手后无任务并复位；静音松开（模拟器无麦克风）提示后复位。
-- 语言切换：语言弹层 9 语种；选择 English 与当前 B 互换 → 顶部胶囊、对话按钮同步；交换按钮恢复；选择 Oʻzbekcha → 对话按钮显示「按住说 Oʻzbekcha」→ 恢复 中文；运行中切换语言对会自动停止同传并回到 `开始同传`。
-- 调试 WAV：设置→调试→内置示例中文→载入真实路径→运行文件测试→结果含 `segments=1`，不再出现「找不到文件」。
-- 证据：`docs/evidence/ui-test-run-v0.5.0.log`（v0.5.0 复跑 25/25）。
+```bash
+python3 tests/run_ui_tests.py
+```
 
-## 2.2 质量 / 性能 / 内存抽检
+The script uses `uiautomator dump` and `input motionevent` with content descriptions instead of hard-coded coordinates. System animation scales are set to zero so the continuous pulse animation does not prevent uiautomator from reaching the idle state.
 
-见 `docs/evidence/quality-v0.4.0.md`、`docs/evidence/performance-v0.4.0.md`：TTS back-ASR 8/9 语种 CER≤0.105（日语 1.0 已知问题）；翻译 mtMs 中位 1114 ms、合成中位 3767 ms、句末到就绪中位 5708 ms；PSS zh⇄en≈833 MB、zh⇄uz≈1.37 GB。
+| Area | Checks |
+|---|---|
+| Continuous mode | Start button exists; running state changes to stop; stop returns to idle |
+| Conversation PTT | Holding the upper button activates only the upper side and disables the other; sliding off arms cancel and resets to idle; holding the lower side activates only the lower side; releasing without speech returns to idle |
+| Settings | Bottom sheet opens and shows language A and speech output controls |
+| Language picker | Lists nine languages including Oʻzbekcha; selection, picker swap, swap button, label updates in the conversation tab, and restore |
+| Switching while active | Changing the pair while continuous mode is running stops the session and returns to idle |
+| Text mode | Translate and speak actions are present |
+| Debug WAV | Dialog offers the built-in demo; loading it produces a real path; running the test completes with a result and no missing-file error |
 
-## 3. 复现的旧版问题（v0.1 → v0.2 修复验证）
+## 5. Translation quality benchmark
 
-1. **固定 RMS 阈值**：带噪双句 WAV（底噪 RMS 0.025 > 0.010）在 v0.1 算法下静音永不成立；v0.2 用 Silero VAD 后 `noisy_two_turns` 通过（2 段）。
-2. **无文本会话卡死**：`AsrStream` 3.5 s 无文本 `abortSession()` + `try/finally` 复位；模拟器未再出现后续语音丢失。
-3. **半双工 muteMic/AudioPlayer**：`try/finally` + 每次播放独立取消令牌 + `onDone` 必回调；`zh_to_en`、`mixed_auto_switch` 连续两段播报后仍正常。
-4. **双向自动检测**：zh/uz 双向（zh_to_uz 与 uz_to_zh）、zh/en 混合双向均通过；同传模式固定 `auto`。
+Files: `tests/mt_eval_corpus.tsv`, `tests/score_mt_eval.py`, and `Pipeline.runMtMatrixEval`.
 
-## 4. 未覆盖 / 待真机
+Method: three sentences in each of the nine languages (27 source sentences) are translated into each of the other eight languages on the emulator, producing 216 translations. The score is chrF with character n-grams 1 to 6 and beta 2, averaged per directed pair and then over all 72 directions.
 
-- **Redmi K40 真机**：adb 无线调试未开启，无法安装复测；真机麦克风底噪、扬声器回声、按住说话实时听感、长时间运行、锁屏/后台保活待验证。
-- VAD 阈值（0.5）、等待窗时长（1 s）、切句静音（0.9/1.2 s）基于模拟器 WAV 与合成音；真机可微调。
-- 4 GB 内存机型的实际峰值 RSS 未测（按语言对懒加载与 retain 设计，zh↔uz 预计 0.6–0.8 GB）。
-- 英语/其他语种长句翻译质量、乌兹别克语短句误译（模型能力所限）未做基准评测。
-- TTS 9 语种主观听感仅通过 ASR 回环与波形能量验证，未做人工听测。
+Result for 0.5.0: **88.0** average, compared with **60.1** for the previous configuration using shared multilingual models and greedy decoding.
+
+| Target | Average chrF | Target | Average chrF |
+|---|---:|---|---:|
+| de | 100.0 | fr | 85.2 |
+| ja | 98.3 | zh | 82.0 |
+| ru | 97.6 | en | 76.3 |
+| uz | 95.1 | uk | 71.6 |
+| es | 85.6 | | |
+
+The lowest scores come from alternative phrasings with the same meaning, for example `多少钱?` vs `这个多少钱?`, `How much is that?` vs `How much does this cost?`, and `Щиро дякую` vs `Дуже дякую`. No direction errors or unrelated outputs appeared in the 216 translations.
+
+## 6. TTS intelligibility
+
+Command: `python3 tests/tts_roundtrip.py` (requires the test APK on the emulator and the host `build/host/asr_cli`).
+
+Method: synthesize a native sentence with each Piper voice in the installed APK, pull the WAV, resample to 16 kHz, recognize with TinyASR on the host, and compute normalized character error rate (CER).
+
+| Language | CER | Language | CER |
+|---|---:|---|---:|
+| zh | 0.000 | es | 0.000 |
+| en | 0.091 | fr | 0.000 |
+| uz | 0.105 | de | 0.000 |
+| ru | 0.077 | ja | 1.000 |
+| uk | 0.000 | | |
+
+Eight of nine voices are at or below 0.105 CER. Japanese is a known limitation of the espeak frontend in sherpa-onnx 1.13.8 and does not affect translation.
+
+## 7. Performance and memory
+
+Measured on the x86_64 Android 13 emulator with `dumpsys meminfo` and pipeline timings. `mtMs` is translation, `ttsMs` is synthesis excluding playback, and `e2eAfterEouMs` is the time from end of utterance to text and audio ready, excluding playback.
+
+| Metric | Samples | Mean | Median | P90 | Max |
+|---|---:|---:|---:|---:|---:|
+| Translation `mtMs` | 34 | 3,077 ms | 2,590 ms | 4,825 ms | 6,946 ms |
+| Synthesis `ttsMs` | 34 | 4,124 ms | 4,038 ms | 5,405 ms | 6,041 ms |
+| End of utterance to ready `e2eAfterEouMs` | 20 | 8,631 ms | 8,568 ms | 11,832 ms | 13,676 ms |
+
+| Pair | Extracted models | Total PSS | Total RSS |
+|---|---:|---:|---:|
+| zh / en | zh-en, en-zh, ASR zh and en-ru-uk, TTS zh and en | 989 MB | 1,045 MB |
+| zh / ja | Adds en-ja (240.5 MiB), ja-en, ASR ja, TTS ja | 1,263 MB | 1,319 MB |
+
+Version 0.5.0 uses beam width 4 on every direction and 16 dedicated models. An earlier greedy configuration had a translation median of 1,114 ms; the higher latency in 0.5.0 is the trade-off for translation accuracy. Emulator timings are not directly comparable to phone timings.
+
+## 8. APK static checks
+
+- `zipalign -c -P 16` passes for both arm64-v8a and x86_64 APKs.
+- `apksigner verify` passes with v1, v2 and v3 signatures.
+- Manifest permissions are limited to microphone, notifications, foreground service types and wake lock; there is no `INTERNET` permission.
+
+## 9. Not covered by automated tests
+
+- Real microphone and speaker behavior, acoustic echo cancellation quality, barge-in accuracy, and audio focus interactions require a physical device with the target audio hardware.
+- Long-running sessions, background execution, lock-screen behavior and sustained memory use are not covered by the emulator suite.
+- A dedicated emulator test for cancelling a round after synthesis has started is not present; the generation checks are covered by code inspection and by the shared delivery path used in other tests.
+- Subjective listening quality of the nine voices has not been evaluated beyond back-recognition CER.
+- Device memory below 4 GB was not measured. The largest pair uses about 1.26 GB PSS on the emulator.
+- VAD threshold 0.5, gate window 1.0 s and silence limits of 0.9 s / 1.2 s were tuned on WAV fixtures and synthesized speech and may need adjustment for different microphone hardware.

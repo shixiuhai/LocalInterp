@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# End-to-end tests on an Android emulator/device (x86_64 redroid tested; Android 13).
-# Installs dist/localinterp-0.1.0-x86_64.apk, pushes 16 kHz WAV fixtures and runs the
-# app's deterministic autotest paths (ASR -> LanguageGate -> OPUS-MT -> Piper TTS).
+# End-to-end tests on an Android 13 x86_64 emulator/device.
+# Installs dist/test/localinterp-0.5.0-x86_64.apk (override with APK=...), pushes 16 kHz WAV
+# fixtures and runs the app's deterministic autotest paths (ASR -> MT -> Piper TTS).
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"

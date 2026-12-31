@@ -1,7 +1,0 @@
-LocalInterp text test
-pair=zh|en
-input=Where is the nearest hospital?
-src=en tgt=zh
-output=最近的医院在哪里?
-mtMs=1377 ttsMs=4376 ttsSamples=36118 sampleRate=22050
-ttsOut=/storage/emulated/0/Android/data/com.shixiuhai.localinterp/files/text_test_out.wav

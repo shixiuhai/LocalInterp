@@ -1,125 +1,171 @@
-# 需求规格 · LocalInterp v0.5.0（实现状态版）
+# Product requirements
 
-- 版本：v0.6（2026-12-31），对应调研文档 `docs/research/ondevice-interpreter-2026-12（内部）/REQUIREMENTS.md`
-- 硬约束：模型全部打进 APK；不用 llama.cpp / GGUF，走原生（ONNX Runtime Android + 官方 Android 库）；TTS 模型要小；同一会话自动判断源/目标语种；大部分手机通用；三种模式都做。
-- v0.2 新增约束（老板 2026-12-31 反馈）：**9 种语言（通用语言 + 乌兹别克语等少数语言）的翻译与合成**；**全局语言对设置（必须包含乌兹别克语）**；**同传双向自动**（说 A 合成 B、对方说 B 自动识别并合成 A，不能只输入一种）；**修复首句翻译后后续语音检测不到 / 人声中断后不实时识别**；**重做页面布局与交互（参考小米 AI 翻译 / Apple 翻译 / 讯飞）**。
+Version 0.5.0 (versionCode 8)
 
-## 1. 产品定位
+This document is the product specification and traceability reference for LocalInterp. Each functional requirement states the behavior, where it is implemented, and how it is verified.
 
-完全离线、装好即用的 Android 语音同声传译 App：Silero VAD → TinyASR 听写 → OPUS-MT/HPLT（ONNX Runtime）翻译 → Piper 朗读；模型全部内置并按语言对按需解压；全局语言对 A/B 自动检测、自动双向互译。
+## 1. Scope
 
-## 2. 语言与语言对
+LocalInterp is an offline speech-to-speech interpreter for Android. All models are bundled in the APK and the app declares no network permission.
 
-| 项 | 状态 |
-|---|---|
-| 支持语言（9） | ✅ 中文 zh、English en、Oʻzbekcha（Latin）uz、Русский ru、Українська uk、日本語 ja、Español es、Français fr、Deutsch de |
-| 全局语言对 | ✅ 顶部 A/B 卡片点按选择、⇄ 交换，SharedPreferences 持久化，所有模式共享；默认 **zh ⇄ en**；乌兹别克语（uz）在 9 种语言中可选 |
-| 双向自动 | ✅ 同传固定 auto；面对面对话默认 auto，可锁定 A/B（小米式两侧按钮）+ 上半屏倒置；每句按识别语种译到另一种语言并 TTS |
-| 路由 | ✅ zh↔en、uz↔en 专用直译；en↔其他 mul-en/en-mul；其他语言对经英语中转 |
+- Languages (9): Chinese (`zh`), English (`en`), Uzbek (`uz`), Russian (`ru`), Ukrainian (`uk`), Japanese (`ja`), Spanish (`es`), French (`fr`), German (`de`).
+- One global ordered pair A and B shared by all modes; default `zh` and `en`; persisted in `SharedPreferences`.
+- Modes: continuous interpretation (同传), face-to-face push-to-talk (面对面对话), text translation and speech (文本).
+- On-device ASR, machine translation and speech synthesis with on-demand model extraction.
 
-## 3. 功能需求与实现状态
+## 2. Functional requirements
 
-### FR-01 模型内置与按需解压 — ✅
-- 全部模型在 `assets/models/`（Stored），manifest v2 按 `shared / asr:<pack> / tts:<lang> / mt:<dir>` 分组。
-- 首启/切换语言对只解压当前 pair 所需文件（默认 zh↔en 373.3 MiB；zh↔uz 589.5 MiB；其他 320–373 MiB），SHA-256 校验、进度页显示当前语言对与 MB。
-- APK arm64 ≈1.09 GiB（1,165,962,906 B），x86_64 1.10 GiB；413 个资产文件，解压后 1087.3 MiB。
-- 说明：体积偏大来自 9 语种 + 6 个 MT 方向；已通过按 pair 解压与运行时 retain 控制手机存储/内存占用。
+### FR-01 Language pair and persistence
 
-### FR-02 音频输入与 VAD — ✅/🟡
-- ✅ `AudioRecord` 16 kHz 单声道 200 ms 块；权限请求；前台服务；半双工 + `try/finally` 恢复。
-- ✅ **Silero VAD**（随 TinyASR 的 `silero_vad.onnx`，ORT Java 直接推理，64 上下文 + 512 窗，状态跨块）；VAD 判活同时供语言等待窗与会话静音判断；带噪 WAV（底噪 0.025）两句全切出。
-- 🟡 真机麦克风底噪/回声待测；未做 AEC/蓝牙/媒体内录（P1）。
+Requirement: the user can select any of the nine languages for A and B, swap A and B, and the selection applies to every mode and survives app restarts.
 
-### FR-03 流式语音识别 — ✅
-- TinyASR 6 个语言包按需加载（zh、en-ru-uk、uz、ja、en-es-it-pt、fr-de）；`retain(a,b)` 释放不用包；会话码映射 zh-Hans / uz-Latn。
-- 事件 partial/commit/replace/eou；EOU p>0.5；无 EOU head 包用静音切句（zh 0.9 s，其余 1.2 s）；120 字/8 s 强制切段；**3.5 s 无文本自动放弃会话并重新监听**；所有结束/异常路径 `try/finally` 复位。
-- 实测 6 语种 ASR 正确（见 testing.md）；ug 等不在 TinyASR 包列表中的语言未支持。
+Implementation: `core/Langs` defines the ordered language list, display names, LID codes, ASR sessions and TTS voices. `MainActivity.showLanguagePicker`, `changePair` and `refreshPairUi` update the UI; `Pipeline.setPair` updates the engine; the pair is stored as `pairA` and `pairB`.
 
-### FR-04 语言等待窗与双向判定 — ✅
-- 缓存 0.8–1.2 s 语音 → tinylid 在 {A,B} 中取最大；阈值 0.30；二选一弱判定（≥0.05 且 ≥ 另一候选 1.33×）；长静音 4 s 丢弃；暂停/超时回退 previousLang/default A。
-- 实测 zh/en 混合自动切换 2 段；zh/uz 双向通过（uz→zh 标注正确）。
+Verification: UI tests cover the nine-language list, selection by name, swap through the picker, the top swap button, and label updates in the conversation tab.
 
-### FR-05 机器翻译 — ✅
-- ONNX Runtime Java 1.32.0；greedy 解码；直译/经英语中转；`en-mul` 目标语言前缀；方向缓存 + `retainForPair`。
-- HPLT uz↔en 由 Marian npz 转换（`scripts/convert_marian_to_onnx.py`），int8，lm_head 去重（decoder 92→59 MB）；`tokenizer.json` 纯 Java Unigram 解析 + NFKC。
-- 实测：zh↔en 专用模型、zh→uz 经英语中转、en→uz、uz→zh、en→ru/ja/de 均通过；短句乌语偶有误译（模型能力）。
+### FR-02 Bidirectional automatic language detection
 
-### FR-06 语音合成 — ✅
-- Piper VITS int8 9 音色（17.8 MiB/音色）+ espeak-ng-data 19 MiB；sherpa-onnx **1.13.8**（保留 espeak 前端），zh 用 pinyin 词典 + ruleFsts，en 改用 espeak（弃用 lexicon-en-us）。
-- 22.05 kHz 输出；`retain({A,B})` 释放不用音色；TTS 样本 >10k（英文 27.5k、中文 47k 等）。
-- 已知：日语长句停顿偏多；未做数字/日期完整 TN；espeak-ng-data GPL-3.0 需随附许可。
+Requirement: in continuous mode, speech in A is translated into B and speech in B is translated into A, without a manual direction switch. Short utterances and wrong first-pass detections must recover.
 
-### FR-07 界面与交互 — ✅
-- 参考小米 AI 翻译（源/目标语言选择、两侧麦克风、阅读/直面模式）+ Apple 翻译（对话气泡/自动翻译）+ 讯飞（双栏）：顶部全局语言对卡片（A/⇄/B）、三标签、底部固定控制栏（状态/开始停止/语音播报开关）。
-- 同传收听：方向徽标、原文/译文大字、对话记录。
-- 面对面对话：自动/锁定 A/锁定 B、上半屏倒置、上下双卡（各带「说 X」）、实时识别行。
-- 朗读/文本：A→B / B→A 选择、翻译并朗读 / 仅朗读、语音说明、调试 WAV。
-- 语言选择弹窗 9 语种（含 Oʻzbekcha），截图见 `docs/screenshots/`。
+Implementation: `LanguageGate` buffers speech and classifies it with tinylid restricted to `{A, B}`. `Pipeline.AsrStream` keeps up to 15 s of utterance audio and word end times. On empty text, script mismatch, word-timing coverage below 0.45, or an uncertain gate decision, the utterance is replayed with the other language pack and `core/LangArbiter` selects the result by script and coverage. The corrected language becomes the gate's previous language. `core/ScriptCheck` defines expected scripts.
 
-### FR-08 测试与证据 — ✅
-- JVM 单测 15/15；模拟器 e2e 14/14（含 noisy_two_turns、zh↔uz 双向、en→ru/ja/de）；日志与截图在 `docs/evidence`、`docs/screenshots`。
-- 🟡 K40 真机未连 adb，真机麦克风/扬声器/后台保活待老板复测。
+Verification: JVM tests `LanguageGateTest` (11), `ScriptCheckTest` (11), `LangArbiterTest` (9). Emulator tests cover Chinese to English, English to Chinese, mixed-language two-turn audio in both orders, four alternating turns, a short English utterance after Chinese, and forced wrong gate decisions in both directions.
 
-## 4. 非功能需求
+### FR-03 Face-to-face push-to-talk
 
-| 项 | 目标 | 状态 |
+Requirement: pressing one side of the conversation screen records that side's language; releasing stops recording and runs recognition, translation, display and synthesis. Pressing one side must never activate or visually highlight the other.
+
+Implementation: `Pipeline.startPushToTalk`, `finishPushToTalk`, `pttCaptureLoop` and `pttWorkerLoop`; `AsrStream` with `ptt=true` bypasses the language gate. `MainActivity.buildTalkPanel`, `talkHoldButton` and `refreshTalkUi` handle per-side touch state; `Listener.onPttState` reports holding and busy state.
+
+Verification: emulator tests cover English to Chinese, Chinese to English, Chinese to Uzbek and Uzbek to Chinese through the PTT path with event-order checks. UI tests hold each side and assert that only the pressed side becomes active and the other is disabled.
+
+### FR-04 Text translation and speech
+
+Requirement: choose A to B or B to A, enter text, and either translate and speak it or speak it only. Output is saved as a WAV file for tests.
+
+Implementation: `Pipeline.runTextTest`, `MtEngine.translate`, `TtsEngine.synthesize`, `MainActivity.runRead`, `audio/WavUtils`.
+
+Verification: emulator tests cover text translation for all nine languages in both directions where applicable.
+
+### FR-05 Progressive display
+
+Requirement: recognized source text appears first, then the translation, then synthesis and playback begin. The user should not wait for audio before seeing text.
+
+Implementation: `Pipeline.Listener.onRecognized` and `onTranslated`; `Pipeline.deliverSegment` runs in the order recognized, translation, translated callback, synthesis, segment post, playback. `MainActivity` updates the matching side for each callback.
+
+Verification: PTT emulator tests assert the callback order `recognized,translated,segment`. UI states are checked on the same callbacks.
+
+### FR-06 Cancellation at each stage
+
+Requirement: the user can cancel a recording by sliding off the button, cancel an active round during recognition, translation, synthesis or playback, and cancel the current continuous-mode turn without closing the session. Cancelled output is neither displayed nor played.
+
+Implementation: `Pipeline.cancelPushToTalk` aborts the capture and creates no job. `cancelCurrentPtt` increments `pttGeneration`, drains the queue and stops playback. `cancelCurrentTurn` increments `listenTurnGen`, drains the translation queue, resumes listening and applies a 300 ms guard. `deliverSegment` checks the generation before translation, synthesis, posting and playback. `MainActivity` implements the 18 dp slide-out threshold, the busy-side cancel button and the listen cancel pill.
+
+Verification: UI tests verify slide-off cancellation and state reset. Generation checks are exercised by the pipeline paths; an explicit emulator test for cancelling after synthesis is not present.
+
+### FR-07 Language pair changes during operation
+
+Requirement: changing or swapping the pair from the top control updates all tabs and stops any active continuous session or PTT round.
+
+Implementation: `MainActivity.changePair` stops the listen session, calls `pipeline.stopPtt`, clears talk state, persists the pair, calls `pipeline.setPair` and rebuilds the panel.
+
+Verification: UI tests cover swapping through the picker, swapping back with the button, selecting Uzbek and switching the pair while listening.
+
+### FR-08 Debug WAV test
+
+Requirement: the debug WAV test must always have a usable input. It provides bundled samples, a system file picker, files already copied into the app directory, and explicit error messages.
+
+Implementation: `res/raw/demo_zh_16k.wav` and `demo_en_16k.wav`; `MainActivity.showDebugDialog`, `loadDemoWav`, `onActivityResult` with `ACTION_OPEN_DOCUMENT`, validation in `runFileTest`, results shown in the dialog.
+
+Verification: UI test opens the debug dialog, loads the built-in Chinese sample, runs the file test and checks for `segments=1` without a missing-file error.
+
+### FR-09 Voice activity detection and segmentation
+
+Requirement: speech detection works in background noise, does not create segments from noise alone, and ends utterances reliably.
+
+Implementation: `core/Vad` runs Silero VAD through ONNX Runtime with the required context and state. `LanguageGate` uses VAD decisions. `AsrStream` ends a session on EOU above 0.5, silence of 0.9 s for Chinese or 1.2 s for others, 120 characters, 8 s with text, or a 3.5 s no-text watchdog that goes through the replay path.
+
+Verification: emulator tests cover a two-turn file with background noise, 10 dB noisy Chinese and English files, and a five-second noise-only file that must produce zero segments.
+
+### FR-10 Half-duplex playback and echo control
+
+Requirement: the app must not recognize its own speech output. Voice barge-in is allowed only when acoustic echo cancellation is available.
+
+Implementation: `Pipeline.audioLoop` and `asrLoop` manage `muteMic`, clear the capture queue at segment emission and before playback, apply a 400 ms echo guard after playback, and keep the microphone muted while segments are queued. Barge-in requires `bargeInEnabled`, `aecEnabled` and a separate VAD; it needs two consecutive 200 ms blocks with VAD at least 0.80 and RMS above `max(0.055, echo baseline * 2.2)`, and it never replays buffered audio.
+
+Verification: emulator regression runs cover continuous and multi-segment playback. Real AEC, echo and barge-in behavior depends on the device audio stack and requires validation on target hardware.
+
+### FR-11 Playback focus and background service
+
+Requirement: playback responds to audio focus changes, completion callbacks fire on every path, and the session can continue in the foreground with a stop action.
+
+Implementation: `audio/AudioPlayer` requests `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`, stops on focus loss, uses a per-playback cancel token and calls `onDone` in `finally`. `InterpreterService` runs as a foreground service with notification stop.
+
+Verification: build and emulator tests; service start and stop are observed during listen UI tests. Focus behavior requires a device with competing audio.
+
+### FR-12 On-demand model extraction and memory release
+
+Requirement: only the models needed for the active pair are extracted and kept in memory.
+
+Implementation: `manifest.json` v2 groups files as `shared`, `asr:<pack>`, `tts:<lang>` and `mt:<direction>`. `ModelStore.ensureForPair` extracts missing files with size and SHA-256 validation. `Pipeline` calls `asr.retain`, `mt.retainForPair` and `tts.retain`.
+
+Verification: manifest check reports 443 files and 2,311.4 MiB. Emulator tests switch across multiple pairs including zh/en, zh/uz, en/uz, en/ru, en/ja, en/de, en/es and en/fr. Memory is measured at 989 MB PSS for zh/en and 1,263 MB for zh/ja.
+
+### FR-13 Translation quality across all pairs
+
+Requirement: any two of the nine languages should produce usable translations. Slower inference is acceptable if quality improves.
+
+Implementation: 16 dedicated bilingual models around English. Non-English pairs pivot through English using dedicated models on both legs. `MtEngine` uses beam width 4 for every direction, length-normalized scoring, English contraction expansion, phrase correction tables for en-ja, en-uz and uz-en, and output cleanup.
+
+Verification: benchmark of 72 language pairs from a 27-sentence corpus (three sentences in each of nine languages), scored with chrF. Average 88.0, up from 60.1 with the previous shared-model, greedy-decoding configuration. Per-target averages: de 100.0, ja 98.3, ru 97.6, uz 95.1, es 85.6, fr 85.2, zh 82.0, en 76.3, uk 71.6.
+
+### FR-14 Interface and accessibility
+
+Requirement: a modern, consistent interface in light and dark themes, with readable labels and accessible descriptions for controls.
+
+Implementation: programmatic views in `MainActivity` and `ui/Ui`; bottom navigation for the three modes; circular microphone control with a pulse ring; split conversation screen; bottom sheets; vector icons; ripple feedback; `contentDescription` on actionable controls; system night mode selection.
+
+Verification: UI tests locate controls by content description and assert state transitions. Screenshots of light and dark themes are in `docs/screenshots/`.
+
+### FR-15 Reproducible build and packaging
+
+Requirement: the app builds without Gradle and produces aligned, signed APKs for arm64 and x86_64.
+
+Implementation: `scripts/build_apk.sh` runs `aapt2`, `javac`, `d8`, stored-asset packaging, `zipalign -P 16` and `apksigner` v1/v2/v3. `scripts/build_native.sh` builds the JNI library; `scripts/prepare_assets.py` builds the manifest.
+
+Verification: both ABI builds complete; `zipalign -c -P 16` and `apksigner verify` pass.
+
+## 3. Non-functional requirements
+
+| Area | Requirement | Implementation |
 |---|---|---|
-| 离线 | 无 INTERNET 权限，飞行模式可用 | ✅ |
-| 系统 | Android 8.0+ / arm64-v8a | ✅（x86_64 测试包） |
-| 内存 | 只加载当前 pair 的 ASR 包/TTS 音色/MT 方向 | ✅ 设计实现；🟡 真机 RSS 待测 |
-| 存储 | APK ~1.1 GiB + 当前 pair 解压 320–590 MiB | ✅ 按需解压；切换只补差量 |
-| 许可 | 模型/运行时许可随包记录 | ✅ 见 licenses.md（espeak-ng-data GPL-3.0 已注明） |
+| Offline operation | No network permission and no network calls | Manifest permissions: `RECORD_AUDIO`, `POST_NOTIFICATIONS`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `WAKE_LOCK` |
+| Model integrity | Detects truncated or corrupted extracted files | Size and SHA-256 validation in `ModelStore`; failed files are removed and re-extracted |
+| Reliability | No stalled worker or stuck playback state | State reset in `finally`; bounded queues drop instead of block; `AudioPlayer.onDone` always runs |
+| Compatibility | Android 8.0+ (API 26), target API 34 | `minSdkVersion 26`, `targetSdkVersion 34`; arm64-v8a and x86_64 |
+| Size | All languages included in one APK | 2.28 GiB APK; 2,311.4 MiB models; 349–728 MiB extracted per pair |
+| Latency | Acceptable for conversation on target hardware | Measured on an x86_64 Android 13 emulator: MT median 2.59 s, TTS median 4.04 s, end-of-utterance to ready median 8.57 s |
+| Memory | Runs within the budget of an 8 GB phone | Measured PSS 989 MB (zh/en) and 1,263 MB (zh/ja) on the emulator |
 
-## 5. 未做 / P1/P2
+## 4. Implementation map
 
-- 真机 K40 实测与参数微调（P0 验证项）
-- 更多语言（韩语需专用 MT；阿拉伯语/越南语/泰语等已有 TinyASR 包与 Piper 音色，可按同模式扩展；APK 继续增大）
-- 直接 uz↔zh 模型（减少两跳误差与内存）、KV cache、模型压缩（P2）
-- 音频焦点/蓝牙/来电恢复、AEC、媒体内录、术语表 bias、SRT 导出（P1/P2）
+| Area | Main files |
+|---|---|
+| Audio capture and echo control | `Pipeline.java`, `audio/AudioPlayer.java`, `core/Vad.java` |
+| Language gate and arbitration | `core/LanguageGate.java`, `core/ScriptCheck.java`, `core/LangArbiter.java` |
+| Streaming recognition | `Pipeline.java`, `asr/*`, `native/tinyasr_jni.c` |
+| Translation | `mt/MtEngine.java`, `mt/Tokenizer.java`, `core/Langs.java` |
+| Speech synthesis | `tts/TtsEngine.java` |
+| Push-to-talk | `Pipeline.java`, `MainActivity.java` |
+| Cancellation | `Pipeline.java`, `audio/AudioPlayer.java`, `MainActivity.java` |
+| Model packaging | `ModelStore.java`, `scripts/prepare_assets.py` |
+| Interface | `MainActivity.java`, `ui/Ui.java`, `res/drawable/*` |
+| Background execution | `InterpreterService.java` |
+| Tests | `tests/run_unit_tests.sh`, `tests/run_emulator_tests.sh`, `tests/run_ui_tests.py`, `tests/tts_roundtrip.py`, `tests/make_fixtures.py`, `tests/score_mt_eval.py` |
 
-## 6. v0.2.1 增补（2026-12-31，布局重构 + 生产级标准能力）
+## 5. Known constraints
 
-- **默认语言对**：改为 **中文 ⇄ English**；乌兹别克语等 9 语种在语言 Bottom Sheet 中选择（可随时切换并持久化）。
-- **UI 重构**：按小米 AI 翻译 / Apple 翻译 / Google 翻译 / 讯飞调研（见 `docs/ui-redesign.md`）；底部导航、语言对胶囊、同传聊天气泡、对话上下分屏 + 180° 倒置、文本大输入卡、Bottom Sheet 语言/设置、vector 图标 + Ripple + 轻震动、跟随系统亮/暗主题。
-- **标准能力**：
-  - Silero VAD 人声检测（默认开，驱动等待窗/切句/打断）。
-  - 播报中语音打断（Barge-in）：独立 VAD + AEC 双阈值（有 AEC 400 ms/0.80，无 AEC 600 ms/0.93），触发停止播报并回放人声块继续识别；设置可关闭。
-  - AEC：`AcousticEchoCanceler` 附加 `AudioRecord` 会话。
-  - AudioFocus：播报请求 `GAIN_TRANSIENT_MAY_DUCK`，被抢占即停。
-  - 前台服务通知「停止」动作。
-- **测试**：JVM 15/15；模拟器 e2e 14/14（v0.2.1 包）；真机麦克风/打断/AEC 待测。
-
-## 7. v0.2.2 增补（2026-12-31，播放自环修复 + 交互自然化二轮）
-
-- **播放自环修复**：从句子产出起进入半双工（翻译/合成/播报/尾音都不向 ASR 送流）；播报结束 400 ms 尾音守卫；打断仅在 AEC 实际启用且满足回声基线 2.2× + VAD 0.80 连续 2 块时触发，触发后不回放缓存块；多段队列全部播完才开麦。
-- **交互自然化二轮**：同传主操作改为底部居中 76dp 圆形麦克风（脉冲环、运行变红停止）；对话页去掉锁定芯片/独立开始按钮，两侧「说 X」胶囊即开始/停止，中间只留自动识别提示与翻转；检测到某侧说话时标题高亮「正在说…」；底部导航图标与文字对齐；底部控制三槽位对称。
-- 测试：JVM 15/15；模拟器 e2e 14/14（v0.2.2 复跑）；APK arm64 `6caf6e7e…423cee6`、x86_64 `e6ea3c20…b68efb0`。
-
-## 8. v0.3.0 增补（2027-01-01，双向自动检测修复 + 对话页按住说话）
-
-- **语言对无先后**：说 A 自动译成 B、说 B 自动译成 A。短句（150–450 ms）也送 tinylid；LID 低置信、识别文本与语种脚本不符、或无文本时，把同一段缓冲音频用另一语种语言包重放并按脚本/长度择优；不再出现“中文能译英文、英文译不回中文”。
-- **对话页按住说话（PTT）**：上下两块圆角屏（上=对方·B 可倒置，下=我·A）；每侧一个「按住说 X」按钮。按下只激活并录制本侧固定语言（另一侧变淡禁用，不联动）；松开立即识别→翻译→在对侧大字显示并朗读；Silero VAD 裁掉首尾静音；按下时立即停止上一段播报；最长 30 s。
-- **样式**：圆角分屏卡片、激活侧主色描边/标签、实心按钮 + 波纹、状态圆点；亮/暗主题与倒置同步验证。
-- **测试**：JVM 27/27（LanguageGate 11 + ScriptCheck 11 + Tokenizer 5）；模拟器 e2e 18/18（新增 en_zh_auto_switch、short_b_after_a、ptt_en_to_zh、ptt_zh_to_en）；APK arm64 `3b83c8ac…27dbd1a`、x86_64 `68dcb541…ac59f17`。
-
-## 9. v0.3.1 增补（2027-01-01，语言误判修复：中文被译成英文包幻觉 → 目标语音仍是中文）
-
-- **现场**：真实手机同传时，说中文后右侧译文气泡标签为中文、左侧源文是英文（如 "Where was also also machine c."），实际播报中文。根因：v0.3.0 的兜底在“主识别脚本合法但其实是错误语言包幻觉”时用**字符长度**择优；英文语言包对中文音频会输出更长的英文幻觉（实测覆盖率仅 0.29，中文包 0.83），于是中文被判成 en → 翻回 zh → 播报中文；且 gate 的 previousLang 被写成 en 后持续沿用。
-- **修复**：新增 `core/LangArbiter`——无文本、脚本不符、**词时间覆盖率 <0.45** 或 LID 低置信时用另一语种包重放本句音频；先比脚本匹配，双方都匹配时只认**词时间覆盖率**（正确语言包词尾时间覆盖整句 ~0.7–0.95；错误语言包幻觉提前结束 ~0–0.3），覆盖率差 ≥0.15 才切换；**彻底移除字符长度比较**；判定后把最终语言回写 `gate.setPreviousLang`，避免错误语言粘滞。
-- **测试**：JVM 36/36（新增 LangArbiter 9 项）；模拟器 e2e 20/20（新增 wrong_gate_zh_as_en / wrong_gate_en_as_zh：强制把中文交给英文包、把英文交给中文包，均被仲裁纠正回正确方向）；arm64 `98d98593…335dfe9f`、x86_64 `5472d96c…afdb2a54`。
-
-## 10. v0.4.0 增补（2027-01-01，交互优化 + 乌兹别克语修复 + 测试扩容）
-
-- **对话页上屏顺序**：松开后先显示识别原文（`onRecognized`），再显示译文（`onTranslated`），最后合成并播报；同传页也提前显示译文。
-- **逐阶段取消**：录音阶段滑出按钮「松开取消」；识别/翻译/合成/播报阶段发起侧按钮变「取消本轮」；另一侧可按新按钮打断；同传页底部显示「取消本轮」药丸；取消后不落盘不播放，同传继续监听。
-- **乌兹别克语**：HPLT uz↔en 采用 beam=4 解码；en→uz 前展开英文缩写；uz→en 常用口语短语校正表 + 引号/重复短语清理。结果 zh→uz、uz→zh 对话与短语翻译正确。
-- **顶部语言切换**：选择/互换/运行中切换都停止旧会话与 PTT 任务，三页标签、对话按钮、文本方向同步；UI 自动化验证。
-- **调试 WAV**：内置中/英示例、系统文件选择、目录文件列表、友好错误提示；UI 自动化完整跑通。
-- **测试**：新增 `tests/make_fixtures.py`、`tests/run_ui_tests.py`、`docs/testing-plan.md`；e2e 扩到 28 项（四轮、10dB 噪声、纯噪声 0 段、PTT 中乌双向、西/法语文本等），UI 21 项。
-
-## 11. v0.5.0 增补（2027-01-01，质量优先：任意两语种翻译质量）
-
-- 目标：慢一点没关系，任意两门语言之间转换效果要好；先做 72 方向 chrF 矩阵评测再改方案。
-- 方案：全 16 个英↔X 方向使用专用 OPUS-MT/HPLT 模型（移除共享 mul 枢纽）；所有方向 beam=4；英文缩写展开、en→ja/en→uz/uz→en 常用短语校正；非英语对经英语中转（两段均专用模型）。
-- 验收：72 方向平均 chrF 60.1 → 88.0；分目标 de 100 / ja 98.3 / ru 97.6 / uz 95.1 / es 85.6 / fr 85.2 / zh 82.0 / en 76.3 / uk 71.6；证据 `docs/evidence/mt-matrix-v0.5.0.{md,tsv}`。
-- 代价：APK 2.28 GiB（按 pair 解压）；真机内存与端到端时延待 K40 复测；日语 TTS 为已知限制。
+- AEC, echo suppression and barge-in depend on the device audio hardware and are not verified on physical devices in this repository.
+- The Japanese TTS voice has low back-recognition accuracy because of the espeak frontend; translation text is unaffected.
+- MT decoders do not use a KV cache, so each beam step re-runs the decoder. This is a latency cost accepted for translation quality in 0.5.0.
+- Uzbek long-form translation quality is bounded by the HPLT model; common conversational phrases are corrected by explicit tables.

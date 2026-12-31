@@ -1,87 +1,140 @@
-# 模型与资源清单 · LocalInterp v0.5.0
+# Models and assets
 
-所有模型打进 APK（`assets/models/`，Stored），首次使用某语言对时按 `manifest.json`（v2，带 group）**按需解压**到 `filesDir/models/` 并做 SHA-256 校验。
-`scripts/prepare_assets.py` 生成 **443 个文件，解压后 2,423,655,858 B（2311.4 MiB）**；APK 约 2.28 GiB（arm64 2,449,723,616 B）。
+Version 0.5.0
 
-按组体积（MiB）：`shared` 24.3（tinylid/vad/tinypar/espeak-ng-data）· ASR `zh`47.5 / `en-ru-uk`36.5 / `uz`37.3 / `ja`41.3 / `en-es-it-pt`35.2 / `fr-de`35.3 · MT 16 个专用方向：`zh-en/en-zh`113.6、`uz-en/en-uz`107.7、`ja-en`109.0、`en-ja`240.5（tatoeba）、`fr-en/en-fr`107.5、`es-en/en-es`113.5、`de-en/en-de`106.0、`ru-en/en-ru`112.0、`uk-en/en-uk`110.8（均已移除旧的 `mul-en`/`en-mul`）· TTS 每个音色 17.8（zh 20.0 含词典/规则，en 20.0 含 token 表）。
+All models are stored in `assets/models/` inside the APK without compression. On first use of a language pair, `ModelStore` reads `manifest.json` (version 2) and extracts only the required groups into app-private storage. Every extracted file is checked against its size and SHA-256 digest.
 
-| 语言对 | 解压体积（MiB） | MT 方向 |
+The manifest contains **443 files totaling 2,423,655,858 bytes (2,311.4 MiB)** uncompressed. The arm64-v8a APK is 2,449,723,616 bytes (2.28 GiB); the x86_64 test APK is 2,461,941,972 bytes.
+
+## 1. Extraction size by language pair
+
+| Pair | Extracted size | MT directions |
 |---|---:|---|
-| zh ⇄ en（默认） | 373.3 | zh-en, en-zh |
-| zh ⇄ uz | 589.5 | zh-en, en-zh, uz-en, en-uz |
-| en ⇄ uz | 349.1 | uz-en, en-uz |
-| zh ⇄ ja | 727.6 | zh-en, en-ja, ja-en, en-zh |
-| ja ⇄ en | 487.2 | ja-en, en-ja |
-| fr ⇄ de | 522.2 | fr-en, en-de, de-en, en-fr |
-| zh ⇄ fr | 587.1 | zh-en, en-fr, fr-en, en-zh |
-| de ⇄ ru | 567.5 | de-en, en-ru, ru-en, en-de |
+| zh / en | 373.3 MiB | zh-en, en-zh |
+| zh / uz | 589.5 MiB | zh-en, en-zh, uz-en, en-uz |
+| en / uz | 349.1 MiB | uz-en, en-uz |
+| zh / ja | 727.6 MiB | zh-en, en-ja, ja-en, en-zh |
+| ja / en | 487.2 MiB | ja-en, en-ja |
+| fr / de | 522.2 MiB | fr-en, en-de, de-en, en-fr |
+| zh / fr | 587.1 MiB | zh-en, en-fr, fr-en, en-zh |
+| de / ru | 567.5 MiB | de-en, en-ru, ru-en, en-de |
 
-## 1. 语音识别（TinyASR，Apache-2.0）
+Group sizes in MiB:
 
-| 输出文件 | 解压后 | 语言代码 | 来源 |
+- `shared`: 24.3 (tinylid, Silero VAD, tinypar, espeak-ng-data)
+- ASR: zh 47.5, en-ru-uk 36.5, uz 37.3, ja 41.3, en-es-it-pt 35.2, fr-de 35.3
+- MT: zh-en 113.6, en-zh 113.6, uz-en 49.9 encoder plus 56.3 decoder plus 1.5 tokenizer, en-uz the same, ja-en 109.0, en-ja 240.5, fr-en 107.5, en-fr 107.5, es-en 113.5, en-es 113.5, de-en 106.0, en-de 106.0, ru-en 112.0, en-ru 112.0, uk-en 110.8, en-uk 110.8
+- TTS: 17.8 per voice, 20.0 for zh with lexicon and rule FSTs, 20.0 for en with token table
+
+## 2. Speech recognition and language identification
+
+TinyASR is Apache-2.0. The app bundles six streaming packs plus a language identification model and a paragraph model.
+
+| Asset output | Size | Languages / codes | Source |
 |---|---:|---|---|
-| `tinyasr/zh.tzf` | 47.5 MiB | zh-Hans, zh-Hant（无 EOU head） | HF `TelegramMessenger/TinyASR/models/zh.tzf.gz` |
-| `tinyasr/en-ru-uk.tzf` | 36.5 MiB | en, ru, uk（含 EOU head） | `models/en-ru-uk.tzf.gz` |
-| `tinyasr/uz.tzf` | 37.3 MiB | en, uz-Latn, uz-Latin-Russian, uz-Cyrl | `models/uz.tzf.gz`（v0.2 新增） |
-| `tinyasr/ja.tzf` | 41.3 MiB | ja, ja-Hira, ja-Kana | `models/ja.tzf.gz`（v0.2 新增） |
-| `tinyasr/en-es-it-pt.tzf` | 35.2 MiB | en, es, it, pt | `models/en-es-it-pt.tzf.gz`（v0.2 新增） |
-| `tinyasr/fr-de.tzf` | 35.3 MiB | fr, de | `models/fr-de.tzf.gz`（v0.2 新增） |
-| `tinyasr/tinylid.bin` | 4.2 MiB | 79 语种 LID（含 uz/ja/uk 等） | `models/tinylid.bin.gz` |
-| `tinyasr/silero_vad.onnx` | 2.1 MiB | Silero VAD（TinyASR 同款；v0.2 起由 App 直接经 ORT Java 调用） | `models/silero_vad.onnx.gz`（MIT） |
-| `tinyasr/tinypar.tpar` | 0.75 MiB | 段落模型 | `models/tinypar.tpar.gz` |
+| `tinyasr/zh.tzf` | 47.5 MiB | zh-Hans, zh-Hant (no EOU head) | Hugging Face `TelegramMessenger/TinyASR/models/zh.tzf.gz` |
+| `tinyasr/en-ru-uk.tzf` | 36.5 MiB | en, ru, uk (EOU head) | `models/en-ru-uk.tzf.gz` |
+| `tinyasr/uz.tzf` | 37.3 MiB | en, uz-Latn, uz-Latin-Russian, uz-Cyrl | `models/uz.tzf.gz` |
+| `tinyasr/ja.tzf` | 41.3 MiB | ja, ja-Hira, ja-Kana | `models/ja.tzf.gz` |
+| `tinyasr/en-es-it-pt.tzf` | 35.2 MiB | en, es, it, pt | `models/en-es-it-pt.tzf.gz` |
+| `tinyasr/fr-de.tzf` | 35.3 MiB | fr, de | `models/fr-de.tzf.gz` |
+| `tinyasr/tinylid.bin` | 4.2 MiB | 79 language classes | `models/tinylid.bin.gz` |
+| `tinyasr/silero_vad.onnx` | 2.1 MiB | Voice activity detection | `models/silero_vad.onnx.gz` |
+| `tinyasr/tinypar.tpar` | 0.75 MiB | Paragraph model | `models/tinypar.tpar.gz` |
 
-- App 会话代码：zh→`zh-Hans`、uz→`uz-Latn`，其余用 2 字母码；语言包按组懒加载，切换语言对时释放不用的包。
-- 中文包无 EOU head，静音 0.9 s 切句；其余语言 1.2 s 静音兜底；无文本 3.5 s 自动放弃会话。
+Session mapping: `zh` uses `zh-Hans`, `uz` uses `uz-Latn`, and the other languages use their two-letter code. Packs are loaded lazily and released when no longer used by the active pair. The Chinese pack has no EOU head, so Chinese relies on a 0.9 s silence limit; other languages use 1.2 s as a fallback.
 
-## 2. 机器翻译（int8 ONNX，ONNX Runtime Java）
+## 3. Machine translation
 
-| 输出目录 | 方向 | 每方向大小（encoder/decoder/tokenizer） | 来源 |
+All translation models are int8 ONNX encoder/decoder pairs run by ONNX Runtime Java. The app ships 16 dedicated directions centered on English:
+
+| Directories | Direction | Size per direction | Source and license |
 |---|---|---:|---|
-| `opus/zh-en`, `opus/en-zh` | 中↔英直译 | encoder 50.4 MiB + decoder 57.1 MiB + tok 6.1 MiB | HF `Xenova/opus-mt-zh-en`、`Xenova/opus-mt-en-zh`（OPUS-MT，CC-BY 4.0） |
-| `opus/ja-en`, `opus/en-ja` | 日↔英专用 | ja-en 109.0 MiB；en-ja 240.5 MiB（含 fp32 共享权重，未做 lm_head 去重） | HF `Xenova/opus-mt-ja-en`、`Kadonox/opus-tatoeba-en-ja-onnx`（`Helsinki-NLP/opus-tatoeba-en-ja` 的 ONNX 转换；OPUS-MT，CC-BY 4.0） |
-| `opus/fr-en`, `opus/en-fr` | 法↔英专用 | 107.5 MiB / 方向 | HF `Xenova/opus-mt-fr-en`、`Xenova/opus-mt-en-fr`（OPUS-MT，CC-BY 4.0） |
-| `opus/es-en`, `opus/en-es` | 西↔英专用 | 113.5 MiB / 方向 | HF `Xenova/opus-mt-es-en`、`Xenova/opus-mt-en-es`（OPUS-MT，CC-BY 4.0） |
-| `opus/de-en`, `opus/en-de` | 德↔英专用 | 106.0 MiB / 方向 | HF `Xenova/opus-mt-de-en`、`Xenova/opus-mt-en-de`（OPUS-MT，CC-BY 4.0） |
-| `opus/ru-en`, `opus/en-ru` | 俄↔英专用 | 112.0 MiB / 方向 | HF `Xenova/opus-mt-ru-en`、`Xenova/opus-mt-en-ru`（OPUS-MT，CC-BY 4.0） |
-| `opus/uk-en`, `opus/en-uk` | 乌克↔英专用 | 110.8 MiB / 方向 | HF `Xenova/opus-mt-uk-en`、`Xenova/opus-mt-en-uk`（OPUS-MT，CC-BY 4.0） |
-| `opus/uz-en`, `opus/en-uz` | 乌兹别克语 ↔ 英语直译 | encoder 49.9 MiB + decoder 56.3 MiB + tok 1.5 MiB | HF `HPLT/translate-uz-en-v2.0-hplt_opus` / `translate-en-uz-v2.0-hplt_opus`（Marian npz + spm/vocab，CC-BY 4.0），用 `scripts/convert_marian_to_onnx.py` 转 ONNX、int8 量化、`lm_head` 与共享 embedding 去重（decoder 92 MB → 59 MB） |
+| `opus/zh-en`, `opus/en-zh` | Chinese / English | 113.6 MiB | Hugging Face `Xenova/opus-mt-zh-en`, `Xenova/opus-mt-en-zh`; OPUS-MT, CC-BY 4.0 |
+| `opus/uz-en`, `opus/en-uz` | Uzbek / English | 107.7 MiB | Hugging Face `HPLT/translate-uz-en-v2.0-hplt_opus`, `HPLT/translate-en-uz-v2.0-hplt_opus`; Marian npz converted by `scripts/convert_marian_to_onnx.py`, CC-BY 4.0 |
+| `opus/ja-en` | Japanese to English | 109.0 MiB | Hugging Face `Xenova/opus-mt-ja-en`; OPUS-MT, CC-BY 4.0 |
+| `opus/en-ja` | English to Japanese | 240.5 MiB | Hugging Face `Kadonox/opus-tatoeba-en-ja-onnx`, converted from `Helsinki-NLP/opus-tatoeba-en-ja`; OPUS-MT, CC-BY 4.0 |
+| `opus/fr-en`, `opus/en-fr` | French / English | 107.5 MiB | Hugging Face `Xenova/opus-mt-fr-en`, `Xenova/opus-mt-en-fr`; OPUS-MT, CC-BY 4.0 |
+| `opus/es-en`, `opus/en-es` | Spanish / English | 113.5 MiB | Hugging Face `Xenova/opus-mt-es-en`, `Xenova/opus-mt-en-es`; OPUS-MT, CC-BY 4.0 |
+| `opus/de-en`, `opus/en-de` | German / English | 106.0 MiB | Hugging Face `Xenova/opus-mt-de-en`, `Xenova/opus-mt-en-de`; OPUS-MT, CC-BY 4.0 |
+| `opus/ru-en`, `opus/en-ru` | Russian / English | 112.0 MiB | Hugging Face `Xenova/opus-mt-ru-en`, `Xenova/opus-mt-en-ru`; OPUS-MT, CC-BY 4.0 |
+| `opus/uk-en`, `opus/en-uk` | Ukrainian / English | 110.8 MiB | Hugging Face `Xenova/opus-mt-uk-en`, `Xenova/opus-mt-en-uk`; OPUS-MT, CC-BY 4.0 |
 
-路由（v0.5.0 质量优先）：9 语种中任意语言 ↔ 英语都有**专用双语模型**（16 个方向，含 zh↔en、uz↔en/HPLT、ja/fr/es/de/ru/uk↔en）；任意非英语对经英语中转，两段都是专用模型（如 zh→fr = zh-en + en-fr；fr→de = fr-en + en-de；de→ru = de-en + en-ru）。所有方向统一 **beam=4** 解码（逐 beam batch=1，长度归一化），en→uz / en→ja 有缩写展开与常用短语校正。旧的 `mul-en`/`en-mul` 已从 APK 移除。`MtEngine.retainForPair()` 在切换语言对时释放不用的方向。
+Each directory contains `encoder_model_quantized.onnx`, `decoder_model_quantized.onnx` and `tokenizer.json`.
 
-说明：`tokenizer.json` 的 `normalizer=Precompiled` 在旧版 `tokenizers` 库中无法解析；App 用自写纯 Java 解析 + NFKC（`mt/Tokenizer.java`），并已在 host 校验各模型词表 id 一致。
+Routing: a pair that includes English uses one model. A pair between two non-English languages uses two models through English (for example zh to fr uses zh-en then en-fr; fr to de uses fr-en then en-de). `MtEngine.retainForPair` releases directions outside the active pair.
 
-质量证据：72 方向 chrF 矩阵评测（`tests/mt_eval_corpus.tsv`、`docs/evidence/mt-matrix-v0.5.0.md`）平均 **88.0**（v0.4.0 贪心+多语枢纽基线 60.1）；目标语言 de 100.0 / ja 98.3 / ru 97.6 / uz 95.1 / es 85.6 / fr 85.2 / zh 82.0 / en 76.3 / uk 71.6。`decoder_model_merged` 在空 past 下报 Reshape 错误，未使用 KV cache。
+Decoding: beam width 4 for every direction, one decoder call per beam because exported decoders have a fixed batch size of 1, length-normalized scores, and a repeated-token guard. English-source text has contractions expanded before tokenization. Phrase tables for common expressions are applied to `en-ja`, `en-uz` and `uz-en` inside `translateDirect`, so they apply both to direct calls and to the second leg of a pivot translation. The tokenizer is a pure Java Unigram implementation with NFKC and Metaspace preprocessing; it reads `normalizer=Precompiled` tokenizer files.
 
-## 3. 语音合成（Piper VITS int8，sherpa-onnx 1.13.8）
+The `decoder_model_merged` exports were not used because they fail with a Reshape error on an empty past state; decoders run without KV cache.
 
-| 目录 | 音色文件 | 来源与许可（MODEL_CARD 随 APK 分发） |
-|---|---|---|
-| `piper/zh` | `zh_CN-chaowen-medium.onnx` 17.8 MiB + tokens/lexicon/phone/date/number.fst | rhasspy/piper-voices（2026-12 当前版，pinyin）；录音 CC0 + hifi_tts_92 CC-BY 4.0 |
-| `piper/en` | `en_US-joe-medium.onnx` 17.8 MiB + tokens | rhasspy/piper-voices（当前版，espeak）；CC0（rdh 基座 CC0） |
-| `piper/uz` | `uz_UZ-cv30fd02-medium.onnx` 17.8 MiB + tokens | 已退役音色，从 piper-voices 旧 revision `fec14c5593` 获取；Common Voice 27 乌兹别克语 CC0（1 人 22.4 h，Latin） |
-| `piper/ru` | `ru_RU-denis-medium.onnx` 17.8 MiB + tokens | rhasspy/piper-voices `ru_RU/denis/medium`；数据集 OHF-Voice/voice-datasets CC0 |
-| `piper/uk` | `uk_UA-lada-medium.onnx` 17.8 MiB + tokens | `uk_UA/lada/medium`；speech-uk/opentts-lada Apache-2.0 |
-| `piper/ja` | `ja_JP-kokoro-medium.onnx` 17.8 MiB + tokens | `ja_JP/kokoro/medium`；Kokoro-Speech-Dataset CC0（LibriVox 公版朗读） |
-| `piper/es` | `es_ES-carlfm-medium.onnx` 17.8 MiB + tokens | `es_ES/carlfm/medium`；LibriVox 公版录音（Tux of Galdós） |
-| `piper/fr` | `fr_FR-siwis-medium.onnx` 17.8 MiB + tokens | `fr_FR/siwis/medium`；数据集 CC-BY 4.0 |
-| `piper/de` | `de_DE-kerstin-medium.onnx` 17.8 MiB + tokens | `de_DE/kerstin/medium`；OHF-Voice/voice-datasets CC0 |
-| `piper/espeak-ng-data` | 19 MiB（几百个文件） | eSpeak NG 1.50/1.52 数据（GPL-3.0-or-later）；sherpa-onnx 1.13.8 用 espeak 前端做音素化 |
+### Translation quality measurement
 
-- 全部音色：fp32 63.2 MB → 动态量化 int8 ≈17.8 MiB，注入 metadata（`model_type=vits/comment=piper/has_espeak=1/sample_rate=22050`）；`tokens.txt` 仅保留单码点符号（sherpa 解析要求）。
-- **为什么用 sherpa-onnx 1.13.8**：2.0.4 移除了 espeak-ng 前端，多语种 Piper 音色需要音素词典；1.13.8 仍内置 espeak-ng（`vits.data_dir`），测试 9 语种发音 + TinyASR 回环通过；zh 继续用 pinyin 词典 + `phone/date/number.fst` 规则。
-- 英文音色 v0.2 重新改为 espeak 前端（此前 2.0.4 的 `lexicon-en-us.txt` 在 1.13.8 下只合成 4096 样本，已弃用该词典）。
+- Corpus: `tests/mt_eval_corpus.tsv`, three sentences in each of the nine languages (27 source sentences).
+- Runner: `Pipeline.runMtMatrixEval` translates every source sentence into the other eight languages with the production engines, producing 216 translations and a TSV log.
+- Scorer: `tests/score_mt_eval.py`, chrF with character n-grams 1–6 and beta 2, averaged per directed pair, then across all 72 directions.
 
-## 4. 运行时
+Results for 0.5.0 (the previous configuration used shared multilingual models and greedy decoding and averaged 60.1):
 
-| 组件 | 版本 | 来源 | 许可 |
+| Target language | Average chrF | Notes |
+|---|---:|---|
+| de | 100.0 | Remaining differences are synonyms or politeness variants |
+| ja | 98.3 | Dedicated en-ja model and phrase corrections |
+| ru | 97.6 | |
+| uz | 95.1 | HPLT model, beam search, phrase corrections |
+| es | 85.6 | |
+| fr | 85.2 | |
+| zh | 82.0 | Variants such as 多少钱? vs 这个多少钱? |
+| en | 76.3 | Variants such as How much is that? vs How much does this cost? |
+| uk | 71.6 | Variants such as Щиро дякую vs Дуже дякую |
+| **All 72 directions** | **88.0** | |
+
+The lowest-scoring outputs are alternative phrasings of the same meaning. No direction errors or unrelated outputs were found in the 216 translations.
+
+## 4. Speech synthesis
+
+Nine Piper VITS voices are quantized to int8 and run by sherpa-onnx 1.13.8. The zh voice uses a pinyin lexicon and rule FSTs; the other voices use the espeak-ng frontend.
+
+| Directory | Voice | Size | Source and license |
+|---|---|---:|---|
+| `piper/zh` | `zh_CN-chaowen-medium` | 20.0 MiB | rhasspy/piper-voices; dataset CC0, fine-tuned from Hi-Fi TTS reader 92 (CC BY 4.0); pinyin frontend |
+| `piper/en` | `en_US-joe-medium` | 20.0 MiB | rhasspy/piper-voices; CC0 (rdh base model CC0) |
+| `piper/uz` | `uz_UZ-cv30fd02-medium` | 17.8 MiB | rhasspy/piper-voices, revision `fec14c5593`; Mozilla Common Voice 27 Uzbek CC0; voice was retired upstream after this release |
+| `piper/ru` | `ru_RU-denis-medium` | 17.8 MiB | rhasspy/piper-voices; OHF-Voice/voice-datasets CC0 |
+| `piper/uk` | `uk_UA-lada-medium` | 17.8 MiB | rhasspy/piper-voices; speech-uk/opentts-lada Apache-2.0 |
+| `piper/ja` | `ja_JP-kokoro-medium` | 17.8 MiB | rhasspy/piper-voices; Kokoro-Speech-Dataset CC0, LibriVox public-domain readings |
+| `piper/es` | `es_ES-carlfm-medium` | 17.8 MiB | rhasspy/piper-voices; LibriVox public-domain recordings |
+| `piper/fr` | `fr_FR-siwis-medium` | 17.8 MiB | rhasspy/piper-voices; dataset CC-BY 4.0 |
+| `piper/de` | `de_DE-kerstin-medium` | 17.8 MiB | rhasspy/piper-voices; OHF-Voice/voice-datasets CC0 |
+| `piper/espeak-ng-data` | eSpeak NG data | 19 MiB | eSpeak NG 1.50/1.52, GPL-3.0-or-later |
+
+All voices were converted from fp32 to dynamic int8 with metadata (`model_type=vits`, `comment=piper`, `has_espeak=1`, `sample_rate=22050`). `tokens.txt` keeps single-code-point symbols as required by sherpa-onnx. `MODEL_CARD` files are bundled with the voices and are included in the APK assets.
+
+sherpa-onnx 1.13.8 is used because version 2.0.4 removed the espeak-ng frontend that these multilingual Piper voices require. The zh voice keeps its pinyin lexicon and `phone.fst`, `date.fst` and `number.fst` rules. The English voice also uses the espeak frontend; the earlier `lexicon-en-us.txt` was removed because it produced only 4096 samples with 1.13.8.
+
+TTS back-recognition check (`tests/tts_roundtrip.py`: synthesize, resample to 16 kHz, recognize with TinyASR):
+
+| Language | CER | Language | CER |
+|---|---:|---|---:|
+| zh | 0.000 | de | 0.000 |
+| en | 0.091 | fr | 0.000 |
+| uz | 0.105 | es | 0.000 |
+| ru | 0.077 | ja | 1.000 |
+| uk | 0.000 | | |
+
+Eight of nine languages are at or below 0.105 CER. Japanese fails back-recognition because the espeak frontend handles kanji poorly; this is a voice/frontend limitation, not a translation output issue.
+
+## 5. Runtimes and native libraries
+
+| Component | Version | Source | License |
 |---|---|---|---|
 | ONNX Runtime Android | 1.32.0 | Maven Central AAR | MIT |
-| sherpa-onnx | 1.13.8 | GitHub release `sherpa-onnx-jvm-1.13.8.jar` + `sherpa-onnx-v1.13.8-android-static-link-onnxruntime.tar.bz2`（`jniLibs/<abi>/libsherpa-onnx-jni.so`） | Apache-2.0 |
-| TinyASR / tinylid | 2026-12-29+ | `dkaraush/tinyasr`（Rust C API → JNI） | Apache-2.0 |
-| Silero VAD | v5/v6（随 TinyASR） | `silero_vad.onnx`，App 直接 ORT 推理（需 64 样本上下文 + 512 样本窗） | MIT |
+| sherpa-onnx | 1.13.8 | GitHub release `sherpa-onnx-jvm-1.13.8.jar` and `sherpa-onnx-v1.13.8-android-static-link-onnxruntime.tar.bz2` | Apache-2.0 |
+| TinyASR / tinylid | Source in `third_party/tinyasr_src` | `dkaraush/tinyasr`, Rust C API through `native/tinyasr_jni.c` | Apache-2.0 |
+| Silero VAD | Bundled with TinyASR | `silero_vad.onnx`, run directly through ONNX Runtime | MIT |
 
-## 5. 校验
+## 6. Verification and regeneration
 
-- `build/assets/models/manifest.json`：`version=2`，每项 `asset/out/gzip/size/sha256/group`。
-- APK SHA-256：arm64 `6a7f41d635ca6d1101d1ced3f63f44fa6721c9734fd037e476f7eb3c98a664bf`（2,449,723,616 B）；x86_64 `a30c34289ed316eb0eb1f022412a89416e0e432ff7210383681cb81530fbeecf`（2,461,941,972 B）。
-- 替换模型后重跑 `python3 scripts/prepare_assets.py` 再 `scripts/build_apk.sh <abi>`。
+- `build/assets/models/manifest.json` records `version=2` and, for each entry, `asset`, `out`, `gzip`, `size`, `sha256` and `group`.
+- APK SHA-256: arm64-v8a `6a7f41d635ca6d1101d1ced3f63f44fa6721c9734fd037e476f7eb3c98a664bf`; x86_64 `a30c34289ed316eb0eb1f022412a89416e0e432ff7210383681cb81530fbeecf`.
+- After replacing a model file, run `python3 scripts/prepare_assets.py` and rebuild with `scripts/build_apk.sh <abi>`. Conversion scripts for Piper voices and HPLT models are in `scripts/prepare_piper_voice.py` and `scripts/convert_marian_to_onnx.py`.

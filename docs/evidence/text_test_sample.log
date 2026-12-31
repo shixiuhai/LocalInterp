@@ -1,6 +1,0 @@
-LocalInterp text test
-input=Where
-src=en tgt=zh
-output=地点
-mtMs=881 ttsMs=2628 ttsSamples=10345 sampleRate=22050
-ttsOut=/storage/emulated/0/Android/data/com.shixiuhai.localinterp/files/text_test_out.wav

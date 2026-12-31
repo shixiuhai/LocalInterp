@@ -1,7 +1,0 @@
-LocalInterp text test
-pair=zh|en
-input=请问最近的地铁站在哪里？
-src=zh tgt=en
-output=Where's the nearest subway station?
-mtMs=1574 ttsMs=4103 ttsSamples=36778 sampleRate=22050
-ttsOut=/storage/emulated/0/Android/data/com.shixiuhai.localinterp/files/text_test_out.wav

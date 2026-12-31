@@ -1,38 +1,76 @@
-# 许可与署名 · LocalInterp v0.5.0
+# Licenses and attribution
 
-## 本项目
+Version 0.5.0
 
-LocalInterp 应用代码（`app/`、`native/`、`scripts/`、`tests/`）采用 **MIT License**（见项目根 `LICENSE`）。第三方模型与运行时保留各自许可，见下。
+## 1. Project license
 
-## 第三方组件
+The LocalInterp source code (`app/`, `native/`, `scripts/`, `tests/`) is released under the MIT License. The full text is in [LICENSE](../LICENSE).
 
-| 组件 | 许可 | 署名 / 义务 |
+Third-party models, voices and runtimes keep their own licenses. License texts for the third-party components are in [`licenses/`](../licenses/): Apache-2.0, GPL-3.0, CC-BY-4.0 and CC0-1.0.
+
+## 2. Third-party components
+
+### TinyASR and language identification
+
+| Item | License | Attribution and notes |
 |---|---|---|
-| **TinyASR**（代码 + `zh/en-ru-uk/uz/ja/en-es-it-pt/fr-de.tzf` + `tinylid.bin` + `tinypar.tpar`） | **Apache-2.0**（2026-12-29 起） | 随附 LICENSE/NOTICE；训练数据含 **YODAS v3（CC BY 3.0）**，应用「关于」注明来源与许可 |
-| **Silero VAD**（`silero_vad.onnx`） | **MIT** | 保留版权与许可文本 |
-| **OPUS-MT**（`zh-en`、`en-zh`、`mul-en`、`en-mul`，经 Xenova ONNX 导出） | **CC-BY 4.0** | 注明 Helsinki-NLP / OPUS-MT 项目与许可链接 |
-| **HPLT v2.0 MT**（`translate-uz-en-v2.0-hplt_opus`、`translate-en-uz-v2.0-hplt_opus`，转 ONNX） | **CC-BY 4.0** | 注明 HPLT 项目（arXiv:2503.10267）与许可链接；转换脚本在 `scripts/convert_marian_to_onnx.py` |
-| **Piper 音色 zh_CN-chaowen-medium** | CC0 录音 + hifi_tts_92（CC BY 4.0） | 署名 Hi-Fi TTS（Cori Samuel, reader 92）；随附 `MODEL_CARD` |
-| **Piper 音色 en_US-joe-medium** | CC0（rdh 基座 CC0） | 随附 `MODEL_CARD` |
-| **Piper 音色 uz_UZ-cv30fd02-medium** | CC0（Mozilla Common Voice 27, 乌兹别克语） | 随附旧 revision `MODEL_CARD`；该音色已被上游退役，仅本地研究使用 |
-| **Piper 音色 ru_RU-denis-medium / de_DE-kerstin-medium** | CC0（OHF-Voice/voice-datasets） | 随附 `MODEL_CARD` |
-| **Piper 音色 uk_UA-lada-medium** | Apache-2.0（speech-uk/opentts-lada） | 保留许可与署名；随附 `MODEL_CARD` |
-| **Piper 音色 ja_JP-kokoro-medium** | CC0（Kokoro-Speech-Dataset；LibriVox 公版） | 随附 `MODEL_CARD` |
-| **Piper 音色 es_ES-carlfm-medium** | Public domain（LibriVox） | 随附 `MODEL_CARD` |
-| **Piper 音色 fr_FR-siwis-medium** | CC-BY 4.0 | 注明来源；随附 `MODEL_CARD` |
-| **eSpeak NG 数据**（`espeak-ng-data/`，19 MiB） | **GPL-3.0-or-later**（eSpeak NG 1.50/1.52） | 原样随 APK 分发，未修改；按 GPL 要求随附许可文本与对应源码获取方式（<https://github.com/espeak-ng/espeak-ng>）。若需纯宽松许可发行版，应改为每语言离线词典/自己实现音素化 |
-| **sherpa-onnx 1.13.8** | **Apache-2.0** | 保留 NOTICE/LICENSE |
-| **ONNX Runtime 1.32.0** | **MIT** | 保留 NOTICE |
-| **Android SDK / 系统库** | 系统组件 | 常规 |
+| TinyASR library source (`third_party/tinyasr_src`) | Apache-2.0 | Copyright dkaraush/tinyasr. The source and `LICENSE` are included in this repository. |
+| TinyASR model packs: `zh.tzf`, `en-ru-uk.tzf`, `uz.tzf`, `ja.tzf`, `en-es-it-pt.tzf`, `fr-de.tzf` | Apache-2.0 | Models from `TelegramMessenger/TinyASR`. Training data is primarily YODAS v3 (ESPnet, CC BY 3.0, https://huggingface.co/datasets/espnet/yodas3); see the dataset card for per-source attribution. The Uzbek model was trained in collaboration with kotib.ai. |
+| `tinylid.bin` language identification model | Apache-2.0 | Distributed with TinyASR. |
+| `tinypar.tpar` paragraph model | Apache-2.0 | Distributed with TinyASR. |
+| Silero VAD (`silero_vad.onnx`) | MIT | Copyright Silero Team (https://github.com/snakers4/silero-vad). Copyright and license text retained. |
 
-## 明确未使用
+### Machine translation models
 
-- **NLLB-200**（CC-BY-NC）、**OmniVoice**（CC-BY-NC）、**MOSS-TTS-Nano**（再分发未确认）
-- **edge-tts / Azure**（在线服务）
-- **旧版 Piper tarball 权重**（BZNSYP/lessac 非商用训练链）：未进 APK，仅留在 `models/piper/vits-*` 作对照
-- **俄语 `ru_RU-irina-medium`**（数据集 RHVoice 许可 Unknown）：v0.2 已改用 CC0 的 `ru_RU-denis-medium`
-- **英文 `lexicon-en-us.txt`**（来自 sherpa tts-models release，许可未单独核对）：v0.2 改用 espeak-ng-data，不再随包分发
+| Direction / model | Upstream | License | Notes |
+|---|---|---|---|
+| `zh-en`, `en-zh` | `Xenova/opus-mt-zh-en`, `Xenova/opus-mt-en-zh` | CC-BY 4.0 | OPUS-MT models from the University of Helsinki NLP group (Helsinki-NLP); ONNX conversion by Xenova. |
+| `ja-en` | `Xenova/opus-mt-ja-en` | CC-BY 4.0 | OPUS-MT, Helsinki-NLP; ONNX conversion by Xenova. |
+| `en-ja` | `Kadonox/opus-tatoeba-en-ja-onnx` | CC-BY 4.0 | ONNX conversion of `Helsinki-NLP/opus-tatoeba-en-ja` (OPUS-MT). |
+| `fr-en`, `en-fr` | `Xenova/opus-mt-fr-en`, `Xenova/opus-mt-en-fr` | CC-BY 4.0 | OPUS-MT, Helsinki-NLP; ONNX conversion by Xenova. |
+| `es-en`, `en-es` | `Xenova/opus-mt-es-en`, `Xenova/opus-mt-en-es` | CC-BY 4.0 | OPUS-MT, Helsinki-NLP; ONNX conversion by Xenova. |
+| `de-en`, `en-de` | `Xenova/opus-mt-de-en`, `Xenova/opus-mt-en-de` | CC-BY 4.0 | OPUS-MT, Helsinki-NLP; ONNX conversion by Xenova. |
+| `ru-en`, `en-ru` | `Xenova/opus-mt-ru-en`, `Xenova/opus-mt-en-ru` | CC-BY 4.0 | OPUS-MT, Helsinki-NLP; ONNX conversion by Xenova. |
+| `uk-en`, `en-uk` | `Xenova/opus-mt-uk-en`, `Xenova/opus-mt-en-uk` | CC-BY 4.0 | OPUS-MT, Helsinki-NLP; ONNX conversion by Xenova. |
+| `uz-en`, `en-uz` | `HPLT/translate-uz-en-v2.0-hplt_opus`, `HPLT/translate-en-uz-v2.0-hplt_opus` | CC-BY 4.0 | HPLT v2.0 project (https://hplt-project.org/). Converted from Marian npz to int8 ONNX with `scripts/convert_marian_to_onnx.py`, including `lm_head` deduplication and tokenizer generation. |
 
-## 应用内展示
+### Speech synthesis
 
-主界面右上角「设置 → 关于本地同传」列出技术栈、模型与许可概览；`piper/*/MODEL_CARD` 随 APK 分发。
+All nine voices are from `rhasspy/piper-voices`, converted from fp32 to dynamic int8 with sherpa-onnx metadata. Each voice directory in the APK includes its `MODEL_CARD`.
+
+| Voice | Dataset license | Base model attribution |
+|---|---|---|
+| `zh_CN-chaowen-medium` | Dataset CC0 (OHF-Voice/voice-datasets) | Fine-tuned from Hi-Fi TTS reader 92 (Cori Samuel, CC BY 4.0) |
+| `en_US-joe-medium` | Dataset CC0 (OHF-Voice/voice-datasets) | Fine-tuned from the CC0 `rdh` base model |
+| `uz_UZ-cv30fd02-medium` | Mozilla Common Voice 27 Uzbek, CC0 1.0 | Fine-tuned from Hi-Fi TTS reader 92 (Cori Samuel, CC BY 4.0) |
+| `ru_RU-denis-medium` | Dataset CC0 (OHF-Voice/voice-datasets) | Fine-tuned from the CC0 `rdh` base model |
+| `uk_UA-lada-medium` | speech-uk/opentts-lada, Apache-2.0 | Fine-tuned from Hi-Fi TTS reader 92 (Cori Samuel, CC BY 4.0) |
+| `ja_JP-kokoro-medium` | Kokoro-Speech-Dataset CC0; readings from LibriVox (public domain) | Fine-tuned from the CC0 `rdh` base model |
+| `es_ES-carlfm-medium` | Public domain LibriVox recordings | Fine-tuned from the CC0 `rdh` base model |
+| `fr_FR-siwis-medium` | Dataset CC-BY 4.0 (datashare.ed.ac.uk/handle/10283/2353) | Fine-tuned from Hi-Fi TTS reader 92 (Cori Samuel, CC BY 4.0) |
+| `de_DE-kerstin-medium` | Dataset CC0 (OHF-Voice/voice-datasets) | Fine-tuned from Hi-Fi TTS reader 92 (Cori Samuel, CC BY 4.0) |
+
+| Item | License | Notes |
+|---|---|---|
+| `espeak-ng-data` | GPL-3.0-or-later | eSpeak NG data files version 1.50/1.52, distributed unmodified with the APK. Source code: https://github.com/espeak-ng/espeak-ng. The GPL-3.0 text is in `licenses/GPL-3.0.txt`. |
+
+### Runtimes
+
+| Component | Version | License | Attribution |
+|---|---|---|---|
+| ONNX Runtime Android | 1.32.0 | MIT | Copyright Microsoft Corporation |
+| sherpa-onnx JVM and JNI | 1.13.8 | Apache-2.0 | Copyright k2-fsa/sherpa-onnx contributors |
+| Android SDK and platform libraries | API 34 | Android SDK terms | Used as build and system components |
+
+## 3. Attribution in the app
+
+`设置 → 关于本地同传` shows the technology stack and model license summary. Piper `MODEL_CARD` files are included in the APK assets under `models/piper/`.
+
+## 4. Redistribution requirements
+
+If you redistribute the APK or model files:
+
+- Keep the MIT copyright and permission notice for the LocalInterp code.
+- Keep `docs/licenses.md`, the `licenses/` texts and the bundled `MODEL_CARD` files.
+- Preserve attribution for the CC-BY 4.0 OPUS-MT and HPLT models and for the Hi-Fi TTS-derived Piper voices.
+- For the unmodified eSpeak NG data distributed under GPL-3.0-or-later, provide the license text and source availability as described above.

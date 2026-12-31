@@ -2,7 +2,7 @@
 """TTS intelligibility check (back-ASR): synthesize a native sentence with each Piper voice in
 the installed APK, pull the WAV, resample to 16 kHz and transcribe it with TinyASR on the host.
 Reports normalized character error rate (CER) and recognized text. Run after installing the x86
-test APK on emulator-5554 and building build/host/asr_cli (see docs/testing-plan.md)."""
+test APK on emulator-5554 and building build/host/asr_cli (see docs/testing.md)."""
 import json, os, re, subprocess, sys, tempfile, time, wave
 import numpy as np
 

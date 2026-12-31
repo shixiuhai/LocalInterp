@@ -1,7 +1,0 @@
-LocalInterp text test
-pair=en|ja
-input=Hello, how are you today?
-src=en tgt=ja
-output=今日はどうやってる?
-mtMs=1660 ttsMs=7169 ttsSamples=78255 sampleRate=22050
-ttsOut=/storage/emulated/0/Android/data/com.shixiuhai.localinterp/files/text_test_out.wav
