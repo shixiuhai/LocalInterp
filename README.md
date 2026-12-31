@@ -1,17 +1,17 @@
-# 本地同传 · LocalInterp v0.2.1
+# 本地同传 · LocalInterp v0.2.2
 
 **手机端完全离线的语音同声传译**：Silero VAD 人声检测 → 语言等待窗（tinylid）→ TinyASR 流式识别 → 机器翻译（OPUS-MT / HPLT int8，ONNX Runtime）→ Piper VITS int8 语音合成（sherpa-onnx）。模型全部打进 APK，不联网、不上传音频。
 
 - **9 种语言**：中文、English、Oʻzbekcha（乌兹别克语）、Русский、Українська、日本語、Español、Français、Deutsch
 - **全局语言对**：顶部胶囊 `中文 ⌄ ⇄ English ⌄` 任选 A/B 两种语言；**默认 中文 ⇄ English**，乌兹别克语等 8 种其他语言在底部弹层直接可选；说话自动识别是 A 还是 B，**自动译成另一种语言并播报**（双向）
-- **现代布局（v0.2.1 重构）**：底部导航（同传 / 对话 / 文本）、语言对胶囊、同传聊天气泡、面对面对话上下分屏 + 上半屏倒置、文本翻译大输入卡、Bottom Sheet 选语言/设置、vector 图标 + Ripple、跟随系统亮/暗主题；调研与设计见 [docs/ui-redesign.md](docs/ui-redesign.md)
-- **标准能力**：Silero VAD 人声检测（默认开）；**播报中语音打断（Barge-in）** + AEC 回声消除（默认开，可在设置关闭）；AudioFocus 与其他音频互让；前台服务通知栏「停止」；按语言对按需解压模型
+- **现代布局与自然交互（v0.2.2 二轮重构）**：底部导航（同传 / 对话 / 文本，图标与文字对齐）、语言对胶囊、**同传底部居中大圆形麦克风**（运行时脉冲环 + 变红停止）、同传聊天气泡、面对面对话上下分屏 + 两侧「说 X」即开始/停止 + 上半屏倒置、文本翻译大输入卡、Bottom Sheet 选语言/设置、vector 图标 + Ripple、跟随系统亮/暗主题；调研与设计见 [docs/ui-redesign.md](docs/ui-redesign.md)
+- **标准能力**：Silero VAD 人声检测（默认开）；**半双工防自环**（句子结束→翻译→合成→播报→400 ms 尾音期间，播报音频绝不进入识别）；**语音打断（需 AEC，默认开可关）**；AudioFocus；前台服务通知栏「停止」；按语言对按需解压模型
 - 不用 llama.cpp / GGUF / GPU / NPU / Google 服务；Android 8.0+、arm64-v8a
 - APK 约 **1.09 GiB**；首次使用某语言对只解压该 pair 模型（默认 zh↔en 约 373 MiB，zh↔uz 约 590 MiB）
 
-| 亮色 · 同传 | 亮色 · 对话 | 亮色 · 文本 |
-|---|---|---|
-| ![同传](docs/screenshots/main_listen.png) | ![对话](docs/screenshots/main_talk.png) | ![文本](docs/screenshots/main_read.png) |
+| 亮色 · 同传 | 同传运行中 | 亮色 · 对话 | 亮色 · 文本 |
+|---|---|---|---|
+| ![同传](docs/screenshots/main_listen.png) | ![运行](docs/screenshots/main_listen_running.png) | ![对话](docs/screenshots/main_talk.png) | ![文本](docs/screenshots/main_read.png) |
 
 | 语言选择 Bottom Sheet | 设置 Bottom Sheet | 暗色模式 |
 |---|---|---|
@@ -24,16 +24,16 @@
 - GitHub 仓库：**<https://github.com/shixiuhai/LocalInterp>**（源码/文档/Release；模型与 APK 不入库）
 - 局域网下载站（内网）：见发布说明；下载页与直链由 nginx 提供（`dist/`）。
 
-- arm64：`1,165,984,382 B`（约 1.09 GiB），SHA-256 `e5bb9bea3faa30b37b5ea3b7ee71baba45656e6f7949ae9cf01417882f16bd73`
-- x86_64：`1,178,198,642 B`，SHA-256 `c6d5dd8f5e6699d49fce8d6e380741436d8d61bf14cd31951e4f0e18b01b006c`
+- arm64：`1,165,984,382 B`（约 1.09 GiB），SHA-256 `6caf6e7ec189b66acd61f9b46327b4f2946a4c36235f9f06a2190b182423cee6`
+- x86_64：`1,178,198,642 B`，SHA-256 `e6ea3c20c8baa7ee5bbcb07f78c66c283e7e865a34233b9f0fcee7748b68efb0`
 - 要求：Android 8.0（API 26）及以上、arm64-v8a；安装前预留约 **2.5 GB**（APK 约 1.1 GiB + 首次解压 320–590 MiB）；切换语言对只补解压新模型。
 - 测试状态：Android 13 x86_64 模拟器 e2e **14/14** 通过、JVM 单测 **15/15**；**Redmi K40 真机尚未连上 adb，真机麦克风/扬声器/语音打断待复测**（见 [docs/testing.md](docs/testing.md)）。
 
 ## 2. 使用说明
 
 1. **选语言对**：点顶部语言胶囊（中文 / English / …），底部弹层列出 9 种语言（中文、English、Oʻzbekcha、Русский、Українська、日本語、Español、Français、Deutsch）；`⇄` 交换。选择保存为全局语言对，所有模式共用。默认 **中文 ⇄ English**。
-2. **同传**（底部第一个 Tab）：空状态点「开始同传」。说 A 语言 → 译文与播报自动是 B；对方说 B → 自动识别为 B，译文与播报切回 A。说话时显示实时卡，句末收入左下原文 / 右下译文的聊天气泡。**播报中直接开口说话可打断播报并继续识别**（AEC + VAD）。
-3. **对话**（底部第二个 Tab）：手机放中间；默认「自动互译」。上半屏是对方（B 侧）的译文大卡，点中间翻转图标可 180° 倒置给对方看；下半屏是 A 侧。两侧各有一个「说 X」胶囊（直接以该语言开始/切换本次会话）；也可点「锁定 A / 锁定 B / 自动互译」。中间右侧圆形按钮开始/停止。
+2. **同传**（底部第一个 Tab）：点底部居中的大圆形麦克风开始（运行时显示脉冲环并变红为停止）。说 A 语言 → 译文与播报自动是 B；对方说 B → 自动识别为 B，译文与播报切回 A。说话时显示实时卡，句末收入左下原文 / 右下译文的聊天气泡。**播报期间为半双工**：播报音频不会进入识别（句子结束→翻译→合成→播报→400 ms 尾音全程静音），带 AEC 的设备可直接开口打断播报。
+3. **对话**（底部第二个 Tab）：手机放中间；始终自动双向识别。上半屏是对方（B 侧）的译文大卡，点中间翻转图标可 180° 倒置给对方看；下半屏是 A 侧。两侧各有一个「说 X」胶囊，点任一侧即开始（运行时变红为「停止对话」）；检测到某侧说话时该侧标题显示「正在说…」。
 4. **文本**（底部第三个 Tab）：选择 `A → B` 或 `B → A`，输入文字 →「翻译并朗读」或「仅朗读」；结果保存为 `text_test_out.wav`。调试 WAV 文件测试在右上角设置 →「调试：WAV 文件测试」。
 5. **设置**（右上角图标）：语言 A/B、交换、语音播报开关、语音打断播报（VAD）开关、调试 WAV、关于。
 
@@ -44,7 +44,8 @@
 | 能力 | 说明 |
 |---|---|
 | **VAD 人声检测** | Silero VAD（ORT Java，64 样本上下文 + 512 样本窗，状态跨块）；同时驱动语言等待窗、切句静音和打断检测；修掉了 v0.1 固定 RMS 阈值在真机底噪下失效导致“一句后检测不到”的问题 |
-| **语音打断（Barge-in）** | TTS 播报期间保留采集，独立 Silero VAD 实例检测持续人声：开启 AEC 时 1 块（200 ms）预热 + 2 块（400 ms）连续概率 ≥0.80 触发；无 AEC 时 3 块（600 ms）且阈值 ≥0.93；触发后 `AudioPlayer.stop()` 并把缓存的人声块回放到 ASR 队列继续识别；设置里可关闭 |
+| **半双工防自环** | 句子结束即暂停识别并清空队列；翻译、合成、播报、400 ms 尾音期间播报音频绝不进入 ASR；多段排队全部播完才重新开麦；播报前也清空缓冲。彻底避免 TTS 被麦克风重新识别造成无限互译 |
+| **语音打断（Barge-in）** | 仅在 `AcousticEchoCanceler` 实际启用时生效；播报中独立 Silero VAD 检查 200 ms 块，需连续 2 块同时满足 VAD ≥0.80 且 RMS ≥ max(0.055, 回声基线×2.2)；触发后 `AudioPlayer.stop()`、清空队列、320 ms 尾音守卫后重新监听（不回放缓存块）；无 AEC 设备自动不触发；设置可关闭 |
 | **回声控制** | `AcousticEchoCanceler` 附加到 `AudioRecord` 会话（设备可用则启用），无 AEC 时自动提高打断阈值/时长 |
 | **AudioFocus** | 播报请求 `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`；被电话/其他音频抢焦点立即停止；播完释放 |
 | **前台服务** | microphone + mediaPlayback 类型；通知「停止」动作一键结束并释放麦克风 |
@@ -55,7 +56,8 @@
 ## 4. 本次修复与变更（v0.1 → v0.2.x）
 
 - v0.2.0：9 语种全链路、全局语言对、双向自动、Silero VAD + 会话回收 + AudioPlayer/muteMic 修复、多语种/9 音色（sherpa-onnx 1.13.8 + espeak-ng-data）、HPLT uz↔en ONNX、布局第一版。
-- v0.2.1：默认语言对改为 **中文 ⇄ English**（乌兹别克语可选）；布局按调研重构（见 [docs/ui-redesign.md](docs/ui-redesign.md)）；新增语音打断 + AEC + AudioFocus + 通知栏停止；代码注释与文档/发布同步。
+- v0.2.1：默认语言对改为 **中文 ⇄ English**（乌兹别克语可选）；布局按调研重构；新增 AudioFocus + 通知栏停止。
+- v0.2.2：修复播放自环（半双工 + 400 ms 尾音守卫 + 打断不回放 + AEC 要求）；第二轮交互自然化（大圆形麦克风 + 脉冲环、对话页两侧麦克风即开始/停止并去掉重复控制、底部导航图标与文字对齐）；全部测试复跑通过。
 
 ## 5. 技术栈（全部离线）
 
@@ -99,8 +101,8 @@ bash scripts/fetch_third_party.sh                 # ORT AAR + sherpa 1.13.8（Ti
 # 模型：按 docs/models.md 准备 models/（TinyASR 包、OPUS-MT/HPLT ONNX、Piper 音色）
 python3 scripts/prepare_assets.py
 bash scripts/build_native.sh                      # 可选；重编 libtinyasr_jni.so（Rust + NDK）
-bash scripts/build_apk.sh x86_64                  # dist/localinterp-0.2.1-x86_64.apk
-bash scripts/build_apk.sh arm64-v8a               # dist/localinterp-0.2.1-arm64-v8a.apk
+bash scripts/build_apk.sh x86_64                  # dist/localinterp-0.2.2-x86_64.apk
+bash scripts/build_apk.sh arm64-v8a               # dist/localinterp-0.2.2-arm64-v8a.apk
 bash tests/run_unit_tests.sh                      # 15 项 JVM 单测
 bash tests/run_emulator_tests.sh                  # 模拟器 e2e（14 项）
 ```

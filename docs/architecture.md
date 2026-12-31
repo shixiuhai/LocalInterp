@@ -1,4 +1,4 @@
-# 架构设计 · LocalInterp v0.2.1
+# 架构设计 · LocalInterp v0.2.2
 
 ## 1. 总览
 
@@ -95,3 +95,10 @@ AudioRecord 16 kHz PCM16 (200 ms 块)
   - 触发：`muteMic=false` → `player.stop()`（AudioPlayer 取消令牌 → worker finally 回调 `onDone` → latch 释放）→ 把缓存的打断块 offer 进 `audioQueue` 继续 ASR → 状态「已打断播报，继续听…」。
 - `AudioPlayer` 请求 `AudioFocusRequest(GAIN_TRANSIENT_MAY_DUCK)`；焦点丢失/暂时丢失即 `stop()`；播放线程 finally 释放焦点并回调 `onDone`。
 - `InterpreterService` 通知增加「停止」`Notification.Action`（`PendingIntent.getService(ACTION_STOP)`）。
+
+## 9. v0.2.2：半双工防自环与交互二轮
+
+- **半双工状态**：`AsrStream` 产出 segment 后 `asrLoop` 立即 `muteMic=true` 并 `audioQueue.clear()`；`processPending` 在翻译→合成→播报期间保持静音；播报前再次清空队列与 `bargeReset`；播报结束/异常在 `finally` 设置 `echoGuardUntilMs = now + 400 ms`；`muteMic = !mtQueue.isEmpty()` 保证多段队列全部播完才放开麦克风（`stop()` 强制复位）。
+- `audioLoop`：`muteMic` 期间只有 `ttsPlaying==true` 才调用 `maybeBargeIn`，其余丢弃；`echoGuardUntilMs` 内丢弃采集块；之后才入 ASR 队列。
+- `maybeBargeIn`：需 `bargeInEnabled && aecEnabled && bargeVad != null`；首块预热；基线 `echoRms` EMA(0.85/0.15)；连续 2 块满足 `VAD ≥0.80` 且 `RMS ≥ max(0.055, echoRms*2.2)` 才触发；触发后停止播放、清空队列、不回放、320 ms 守卫。
+- UI：`buildListenPanel` 底部 `FrameLayout` 三槽（播报图标 / 76dp 圆形麦克风 + `ValueAnimator` 脉冲环 / 对称占位），`startBtn` 为 FrameLayout；`buildTalkPanel` 中间仅自动识别标签 + 翻转按钮，两侧 `micPill()` 由 `styleTalkMic()` 统一切换「说 X / 停止对话」；`updatePulse()` 管理动画；导航标签 `WRAP_CONTENT + Gravity.CENTER` 修复对齐。

@@ -9,7 +9,7 @@ cd "$ROOT"
 ADB="${ADB:-${ANDROID_SDK_ROOT:-$HOME/android-sdk}/platform-tools/adb}"
 SERIAL="${SERIAL:-emulator-5554}"
 DEV=(-s "$SERIAL")
-APK="${APK:-dist/test/localinterp-0.2.1-x86_64.apk}"
+APK="${APK:-dist/test/localinterp-0.2.2-x86_64.apk}"
 EXT=/sdcard/Android/data/com.shixiuhai.localinterp/files
 TMP="$ROOT/build/emulator-test"
 mkdir -p "$TMP"

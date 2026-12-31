@@ -1,4 +1,4 @@
-# 测试记录 · LocalInterp v0.2.1
+# 测试记录 · LocalInterp v0.2.2
 
 环境：Android 13 x86_64 redroid 模拟器（`emulator-5554`，无真实麦克风/音频设备）；JVM 单测在 开发主机。证据见 `docs/evidence/`。
 
@@ -13,7 +13,7 @@
 
 ## 2. 模拟器端到端（14/14 通过）
 
-`bash tests/run_emulator_tests.sh`（APK `dist/test/localinterp-0.2.1-x86_64.apk`；脚本自动 `install -r`，按需解压语言对模型）。日志：`docs/evidence/emulator-test-run-v0.2.1.log`。
+`bash tests/run_emulator_tests.sh`（APK `dist/test/localinterp-0.2.2-x86_64.apk`；脚本自动 `install -r`，按需解压语言对模型）。日志：`docs/evidence/emulator-test-run-v0.2.2.log`。
 
 | 用例 | 输入 | 语言对 | 断言结果 |
 |---|---|---|---|
@@ -37,7 +37,7 @@
 - `zh/en/ru` TTS 音频长度正常（19k–47k 样本）；pair 切换触发按需解压（如 en/ja 只补 asr:ja + tts:ja）。
 - 语言选择 Bottom Sheet 列出 9 种语言，含 Oʻzbekcha；默认全局语言对 中文 ⇄ English（乌兹别克语可选）；亮/暗主题截图见 `docs/screenshots/`。
 - v0.2.1 布局重构与标准能力：见 `docs/ui-redesign.md`；模拟器无音频设备，语音打断/AEC/AudioFocus 仅编译与回归通过，真机待测。
-- 稳定性：`zipalign -c -P 16`、apksigner v1/v2/v3 校验通过；arm64/x86_64 静态检查见 `docs/evidence/apk-static-check-v0.2.1.log`。
+- 稳定性：`zipalign -c -P 16`、apksigner v1/v2/v3 校验通过；arm64/x86_64 静态检查见 `docs/evidence/apk-static-check-v0.2.2.log`。
 - v0.2.1 UI：亮/暗主题、底部导航、语言/设置 Bottom Sheet、对话上半屏倒置、同传气泡均由模拟器截图验证（`docs/screenshots/`）；默认语言对 中文 ⇄ English。
 
 ## 3. 复现的旧版问题（v0.1 → v0.2 修复验证）

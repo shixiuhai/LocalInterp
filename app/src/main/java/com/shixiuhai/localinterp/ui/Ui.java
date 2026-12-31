@@ -81,6 +81,14 @@ public final class Ui {
         return d;
     }
 
+    public static GradientDrawable ringStroke(Context c, int fill, int stroke, float strokeDp) {
+        GradientDrawable d = new GradientDrawable();
+        d.setShape(GradientDrawable.OVAL);
+        d.setColor(fill);
+        d.setStroke(Math.max(1, dp(c, strokeDp)), stroke);
+        return d;
+    }
+
     public static GradientDrawable roundTop(Context c, int color, float radiusDp) {
         GradientDrawable d = new GradientDrawable();
         d.setColor(color);

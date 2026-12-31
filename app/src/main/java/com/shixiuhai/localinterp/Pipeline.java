@@ -8,6 +8,7 @@ import android.media.audiofx.AudioEffect;
 import android.media.MediaRecorder;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 
 import com.shixiuhai.localinterp.asr.AsrEngine;
 import com.shixiuhai.localinterp.asr.AsrEvents;
@@ -66,15 +67,18 @@ public final class Pipeline {
     private volatile boolean bargeInEnabled = true;
     private volatile boolean aecEnabled;
     private volatile boolean bargeReset = true;
+    private volatile long echoGuardUntilMs;
     private int bargeSkip;
     private int bargeSpeechRun;
-    private final List<float[]> bargeHistory = new ArrayList<>();
+    private boolean echoInit;
+    private float echoRms;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     private volatile Listener listener;
     private volatile boolean running;
     private volatile boolean stopRequested;
     private volatile boolean muteMic;
+    private volatile boolean ttsPlaying;
     private volatile boolean ttsEnabled = true;
     private volatile boolean playAudio = true;
     private volatile File saveDir;
@@ -140,46 +144,55 @@ public final class Pipeline {
     }
 
     /**
-     * Voice barge-in while TTS is playing. A dedicated Silero VAD instance inspects the captured
-     * chunks; after a short echo-settling guard it requires sustained speech (2 blocks with AEC,
-     * 3 without). On trigger it stops playback, un-mutes the main path and replays the buffered
-     * speech chunks into the ASR queue so the user's interruption is not lost.
+     * Voice barge-in while TTS is playing. Playback audio is NEVER forwarded to ASR: this path
+     * only inspects the muted microphone stream with a dedicated Silero VAD instance. Barge-in
+     * requires a working AcousticEchoCanceler and a chunk that is clearly louder than the residual
+     * echo baseline, so speaker output cannot trigger itself and get re-transcribed. On trigger the
+     * player is stopped, the queue is cleared and a short echo guard resumes clean listening.
      */
     private void maybeBargeIn(float[] chunk) {
-        if (!bargeInEnabled || bargeVad == null) return;
+        if (!bargeInEnabled || !aecEnabled || bargeVad == null) return;
         if (bargeReset) {
             bargeVad.reset();
             bargeSkip = 0;
             bargeSpeechRun = 0;
-            bargeHistory.clear();
+            echoInit = false;
+            echoRms = 0f;
             bargeReset = false;
         }
         if (bargeSkip < 1) {  // let the echo canceller / speaker path settle for one 200 ms block
             bargeSkip++;
             return;
         }
+        float rms = LanguageGate.rms(chunk, 0, chunk.length);
+        float base = echoInit ? echoRms : rms;
+        float loudThreshold = Math.max(0.055f, base * 2.2f);
+        boolean louderThanEcho = rms >= loudThreshold;
         float prob = bargeVad.add(chunk);
-        float threshold = aecEnabled ? 0.80f : 0.93f;
-        int need = aecEnabled ? 2 : 3;  // 400 ms with AEC, 600 ms fallback without AEC
-        if (prob >= threshold) {
+        if (louderThanEcho && prob >= 0.80f) {
             bargeSpeechRun++;
-            bargeHistory.add(chunk);
-            if (bargeSpeechRun >= need) {
-                List<float[]> replay = new ArrayList<>(bargeHistory);
+            if (bargeSpeechRun >= 2) {  // 400 ms of speech clearly above the residual echo
                 bargeSpeechRun = 0;
-                bargeHistory.clear();
                 bargeSkip = 0;
                 bargeReset = true;
+                echoInit = false;
+                echoRms = 0f;
+                echoGuardUntilMs = SystemClock.uptimeMillis() + 320L;
+                ttsPlaying = false;
                 muteMic = false;
+                audioQueue.clear();
                 player.stop();
-                for (float[] c : replay) {
-                    if (!audioQueue.offer(c)) break;
-                }
                 postStatus("已打断播报，继续听…");
+                return;
             }
         } else {
             bargeSpeechRun = 0;
-            bargeHistory.clear();
+        }
+        if (!echoInit) {
+            echoInit = true;
+            echoRms = rms;
+        } else {
+            echoRms = echoRms * 0.85f + rms * 0.15f;
         }
     }
 
@@ -263,6 +276,8 @@ public final class Pipeline {
         this.running = true;
         this.stopRequested = false;
         this.muteMic = false;
+        this.ttsPlaying = false;
+        this.echoGuardUntilMs = 0L;
         this.nextSegmentId = 0;
         audioQueue.clear();
         mtQueue.clear();
@@ -315,7 +330,11 @@ public final class Pipeline {
                 float[] chunk = new float[n];
                 for (int i = 0; i < n; i++) chunk[i] = buf[i] / 32768.0f;
                 if (muteMic) {
-                    maybeBargeIn(chunk);
+                    if (ttsPlaying) maybeBargeIn(chunk);
+                    continue;
+                }
+                if (SystemClock.uptimeMillis() < echoGuardUntilMs) {
+                    // Post-playback echo tail: never let the speaker's voice enter ASR.
                     continue;
                 }
                 if (!audioQueue.offer(chunk)) {
@@ -375,6 +394,11 @@ public final class Pipeline {
 
                 @Override
                 public void onSegment(String lang, String text, long eouAtMs) {
+                    // Half-duplex turns: from the end of an utterance through translation, TTS
+                    // playback and the echo tail, microphone audio is never fed to ASR. This stops
+                    // the app's own voice from being recognized and looping back as new input.
+                    muteMic = true;
+                    audioQueue.clear();
                     int id = nextSegmentId++;
                     if (!mtQueue.offer(new Pending(id, lang, text, eouAtMs))) {
                         // drop the oldest to keep the newest utterance
@@ -425,56 +449,69 @@ public final class Pipeline {
         String b = pairB;
         String src = Langs.has(p.lang) ? p.lang : a;
         String tgt = Langs.other(a, b, src);
-        long t0 = System.currentTimeMillis();
-        postStatus("正在翻译…");
-        String trans;
-        String note = "";
+        boolean played = false;
         try {
-            trans = mt.translate(p.text, src, tgt);
-        } catch (Exception e) {
-            trans = p.text;
-            note = "mt-error";
-        }
-        long mtMs = System.currentTimeMillis() - t0;
-
-        long t1 = System.currentTimeMillis();
-        TtsEngine.Result audio = null;
-        if (ttsEnabled) {
-            postStatus("正在合成语音…");
+            long t0 = System.currentTimeMillis();
+            postStatus("正在翻译…");
+            String trans;
+            String note = "";
             try {
-                audio = tts.synthesize(trans, tgt, 1.0f);
+                trans = mt.translate(p.text, src, tgt);
             } catch (Exception e) {
-                note = note.isEmpty() ? "tts-error" : note + "+tts-error";
+                trans = p.text;
+                note = "mt-error";
             }
-        }
-        long ttsMs = System.currentTimeMillis() - t1;
-        long e2e = System.currentTimeMillis() - p.eouAtMs;
-        int samples = audio == null ? 0 : audio.samples.length;
+            long mtMs = System.currentTimeMillis() - t0;
 
-        if (playAudio && audio != null && audio.samples.length > 0) {
-            bargeReset = true;
-            muteMic = true;
-            final CountDownLatch latch = new CountDownLatch(1);
-            long waitMs = Math.min(20000, (long) (audio.samples.length * 1000L / Math.max(1, audio.sampleRate) + 3000));
-            try {
-                player.play(audio.samples, audio.sampleRate, () -> {
-                    latch.countDown();
-                });
-                latch.await(waitMs, TimeUnit.MILLISECONDS);
-            } catch (InterruptedException ignored) {
-            } finally {
-                muteMic = false;
+            long t1 = System.currentTimeMillis();
+            TtsEngine.Result audio = null;
+            if (ttsEnabled) {
+                postStatus("正在合成语音…");
+                try {
+                    audio = tts.synthesize(trans, tgt, 1.0f);
+                } catch (Exception e) {
+                    note = note.isEmpty() ? "tts-error" : note + "+tts-error";
+                }
             }
-        }
-        if (saveDir != null && audio != null && audio.samples.length > 0) {
-            try {
-                WavUtils.writeWav(new File(saveDir, "segment_" + p.id + "_" + tgt + ".wav"),
-                        audio.samples, audio.sampleRate);
-            } catch (IOException ignored) {
+            long ttsMs = System.currentTimeMillis() - t1;
+            long e2e = System.currentTimeMillis() - p.eouAtMs;
+            int samples = audio == null ? 0 : audio.samples.length;
+
+            if (playAudio && audio != null && audio.samples.length > 0) {
+                audioQueue.clear();
+                bargeReset = true;
+                ttsPlaying = true;
+                played = true;
+                final CountDownLatch latch = new CountDownLatch(1);
+                long waitMs = Math.min(20000, (long) (audio.samples.length * 1000L / Math.max(1, audio.sampleRate) + 3000));
+                try {
+                    player.play(audio.samples, audio.sampleRate, () -> {
+                        latch.countDown();
+                    });
+                    latch.await(waitMs, TimeUnit.MILLISECONDS);
+                } catch (InterruptedException ignored) {
+                } finally {
+                    ttsPlaying = false;
+                }
             }
+            if (saveDir != null && audio != null && audio.samples.length > 0) {
+                try {
+                    WavUtils.writeWav(new File(saveDir, "segment_" + p.id + "_" + tgt + ".wav"),
+                            audio.samples, audio.sampleRate);
+                } catch (IOException ignored) {
+                }
+            }
+            Segment seg = new Segment(p.id, src, tgt, p.text, trans, mtMs, ttsMs, e2e, samples, note);
+            postSegment(seg);
+        } finally {
+            ttsPlaying = false;
+            if (played) {
+                // Drop the speaker's echo tail before letting the microphone feed ASR again.
+                echoGuardUntilMs = SystemClock.uptimeMillis() + 400L;
+            }
+            // Keep turns half-duplex until every queued segment has been spoken.
+            muteMic = !mtQueue.isEmpty();
         }
-        Segment seg = new Segment(p.id, src, tgt, p.text, trans, mtMs, ttsMs, e2e, samples, note);
-        postSegment(seg);
         if (running && !stopRequested) {
             postStatus(mode == MODE_CONVERSATION ? "正在听对话…" : "正在听…");
         }
@@ -488,6 +525,7 @@ public final class Pipeline {
         running = false;
         stopRequested = true;
         player.stop();
+        ttsPlaying = false;
         muteMic = false;
         if (audioThread != null) {
             audioThread.interrupt();
@@ -507,6 +545,7 @@ public final class Pipeline {
         player.stop();
         audioQueue.clear();
         mtQueue.clear();
+        ttsPlaying = false;
         muteMic = false;
     }
 

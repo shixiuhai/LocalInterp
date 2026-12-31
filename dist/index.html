@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>本地同传 LocalInterp v0.2.1 · 离线 APK 下载</title>
+<title>本地同传 LocalInterp v0.2.2 · 离线 APK 下载</title>
 <style>
   :root{--bg:#f4f6f8;--surface:#fff;--surface2:#eef1f5;--text:#101828;--muted:#667085;--accent:#0f766e;--accent-soft:#e0f2f0;--border:#e4e7ec;--amber:#b54708}
   *{box-sizing:border-box}
@@ -41,33 +41,34 @@
 <body>
 <div class="wrap">
   <div class="eyebrow">Android · 完全离线 · 9 语种 · 双向同声传译</div>
-  <h1>本地同传 <span style="color:var(--accent)">LocalInterp</span> <span class="pill">v0.2.1</span></h1>
+  <h1>本地同传 <span style="color:var(--accent)">LocalInterp</span> <span class="pill">v0.2.2</span></h1>
   <p class="sub">Silero VAD · TinyASR · OPUS-MT / HPLT（ONNX Runtime）· Piper（sherpa-onnx 1.13.8）。模型全部打进 APK，按语言对按需解压；不联网、不上传音频。</p>
 
   <div class="card download">
     <div>
-      <div class="row"><span class="pill">v0.2.1 · arm64-v8a</span><span class="meta">Android 8.0+ · 1.09 GiB（1,165,984,382 B）</span></div>
+      <div class="row"><span class="pill">v0.2.2 · arm64-v8a</span><span class="meta">Android 8.0+ · 1.09 GiB（1,165,984,382 B）</span></div>
       <div style="margin-top:10px">
-        <a class="btn" href="localinterp-0.2.1-arm64-v8a.apk">下载 arm64 APK</a>
+        <a class="btn" href="localinterp-0.2.2-arm64-v8a.apk">下载 arm64 APK</a>
       </div>
-      <p class="meta" style="margin-top:10px">直链：<code>/localinterp-0.2.1-arm64-v8a.apk</code> · 模拟器测试包：<a href="test/localinterp-0.2.1-x86_64.apk">x86_64</a></p>
+      <p class="meta" style="margin-top:10px">直链：<code>/localinterp-0.2.2-arm64-v8a.apk</code> · 模拟器测试包：<a href="test/localinterp-0.2.2-x86_64.apk">x86_64</a></p>
     </div>
     <div class="meta" style="max-width:360px">
-      SHA-256：<br><code>e5bb9bea3faa30b37b5ea3b7ee71baba45656e6f7949ae9cf01417882f16bd73</code><br>
+      SHA-256：<br><code>6caf6e7ec189b66acd61f9b46327b4f2946a4c36235f9f06a2190b182423cee6</code><br>
       安装前预留约 2.5 GB（APK 1.1 GiB + 当前语言对解压 320–590 MiB；默认 zh⇄en 373 MiB）；切换语言对只补解压新增模型。
     </div>
   </div>
 
   <div class="card">
-    <h2>v0.2.1 更新</h2>
+    <h2>v0.2.2 更新</h2>
     <ul>
-      <li><b>默认语言对改为 中文 ⇄ English</b>；<b>Oʻzbekcha 乌兹别克语</b>、Русский、Українська、日本語、Español、Français、Deutsch 共 9 种语言在底部语言弹层直接可选。</li>
-      <li><b>布局重构</b>（调研小米 AI 翻译 / Apple 翻译 / Google 翻译 / 讯飞）：底部导航（同传/对话/文本）、顶部语言对胶囊、同传聊天气泡 + 空状态、面对面对话上下分屏 + 上半屏 180° 倒置、文本翻译大输入卡、Bottom Sheet 选语言/设置、vector 图标 + Ripple 触感、跟随系统亮/暗主题。</li>
-      <li><b>生产级标准能力</b>：Silero VAD 人声检测；<b>播报中语音打断</b>（AEC 回声消除 + 双阈值 VAD，默认开，可在设置关）；AudioFocus 与其他音频互让；前台服务通知「停止」。</li>
-      <li><b>双向自动互译</b>：说 A 合成 B，对方说 B 自动识别并合成 A；同传/对话均自动，可选锁定 A/B。</li>
+      <li><b>播放自环修复</b>：句子结束→翻译→合成→播报→400 ms 尾音全程半双工，播报音频不再被麦克风重新识别造成无限互译；多段队列播完才重新开麦；语音打断仅在设备启用 AEC 时生效，要求 2 块连续 VAD ≥0.80 且能量超过回声基线 2.2×，触发后不回放缓存。</li>
+      <li><b>交互二轮自然化</b>：同传改为底部居中大圆形麦克风（运行时脉冲环 + 变红停止）；对话页两侧「说 X」胶囊即开始/停止，去掉锁定芯片与重复开始按钮；检测到某侧说话时标题提示「正在说…」；底部导航图标与文字对齐。</li>
+      <li><b>默认 中文 ⇄ English</b>，9 种语言（含 Oʻzbekcha 乌兹别克语）底部弹层直接可选；面对面对话上下分屏 + 上半屏 180° 倒置；文本翻译；Bottom Sheet 设置；跟随系统亮/暗主题。</li>
+      <li><b>标准能力</b>：Silero VAD、AEC、AudioFocus、前台服务通知「停止」；v0.2.1 的布局重构（底部导航、语言对胶囊、聊天气泡、vector 图标 + Ripple）保留。</li>
     </ul>
     <div class="shots">
-      <img class="shot" src="screenshot.png" alt="同传收听">
+      <img class="shot" src="docs/screenshots/main_listen.png" alt="同传收听">
+      <img class="shot" src="docs/screenshots/main_listen_running.png" alt="同传运行中">
       <img class="shot" src="docs/screenshots/main_talk.png" alt="面对面对话">
       <img class="shot" src="docs/screenshots/main_read.png" alt="文本翻译">
     </div>
@@ -79,8 +80,8 @@
     <ol>
       <li>安装 APK；首次打开显示“正在准备离线模型”，解压当前语言对（默认 zh⇄en 约 373 MiB，30–90 秒）。</li>
       <li>点顶部语言胶囊换语言（默认 中文 ⇄ English，含 Oʻzbekcha 等 9 种）；点 ⇄ 交换。</li>
-      <li>底部导航：同传（开始同传，播报中可直接开口打断）、对话（上下双卡 / 倒置 / 两侧「说 X」）、文本（翻译并朗读）。</li>
-      <li>右上角设置：语言 A/B、语音播报、语音打断播报（VAD）、调试 WAV、关于。</li>
+      <li>底部导航：同传（点底部大圆麦克风开始，播报中可开口打断）、对话（上下双卡 / 倒置 / 两侧「说 X」）、文本（翻译并朗读）。</li>
+      <li>右上角设置：语言 A/B、语音播报、语音打断播报（需 AEC）、调试 WAV、关于。</li>
       <li>验证离线：开飞行模式后仍可识别 → 翻译 → 语音播报。</li>
     </ol>
     <p class="warn">APK 体积较大（9 语种全内置）；仅按语言对解压所需模型。Redmi K40 真机麦克风/扬声器/语音打断尚未复测（adb 不可达），请安装后反馈底噪、回声与打断表现。</p>
@@ -109,7 +110,7 @@
   </div>
 
   <div class="footer">
-    <p>LocalInterp 0.2.1 · 项目代码 MIT · 第三方许可与署名见项目 <code>docs/licenses.md</code>。模型：TinyASR（Apache-2.0）、OPUS-MT / HPLT（CC-BY 4.0）、Piper 音色（CC0 / CC-BY 4.0 / Apache-2.0）、espeak-ng-data（GPL-3.0）、sherpa-onnx 1.13.8（Apache-2.0）、ONNX Runtime（MIT）、Silero VAD（MIT）。</p>
+    <p>LocalInterp 0.2.2 · 项目代码 MIT · 第三方许可与署名见项目 <code>docs/licenses.md</code>。模型：TinyASR（Apache-2.0）、OPUS-MT / HPLT（CC-BY 4.0）、Piper 音色（CC0 / CC-BY 4.0 / Apache-2.0）、espeak-ng-data（GPL-3.0）、sherpa-onnx 1.13.8（Apache-2.0）、ONNX Runtime（MIT）、Silero VAD（MIT）。</p>
     <p>本地下载站由 nginx 提供（8096）。项目目录：<code>LocalInterp</code>。</p>
   </div>
 </div>
