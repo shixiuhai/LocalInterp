@@ -19,14 +19,13 @@
 
 ---
 
-## 1. 下载与安装（局域网）
+## 1. 下载与安装
 
-- 下载页：**<http://<LAN-IP>:8096/>**
-- arm64 直链（手机）：**<http://<LAN-IP>:8096/localinterp-0.2.1-arm64-v8a.apk>**
-- x86_64 测试包（模拟器）：<http://<LAN-IP>:8096/test/localinterp-0.2.1-x86_64.apk>
+- GitHub 仓库：**<https://github.com/shixiuhai/LocalInterp>**（源码/文档/Release；模型与 APK 不入库）
+- 局域网下载站（内网）：见发布说明；下载页与直链由 nginx 提供（`dist/`）。
+
 - arm64：`1,165,984,382 B`（约 1.09 GiB），SHA-256 `e5bb9bea3faa30b37b5ea3b7ee71baba45656e6f7949ae9cf01417882f16bd73`
 - x86_64：`1,178,198,642 B`，SHA-256 `c6d5dd8f5e6699d49fce8d6e380741436d8d61bf14cd31951e4f0e18b01b006c`
-- GitHub 仓库：见本仓库 Releases / 源码；模型与 APK 不入库（见 [docs/models.md](docs/models.md)）。
 - 要求：Android 8.0（API 26）及以上、arm64-v8a；安装前预留约 **2.5 GB**（APK 约 1.1 GiB + 首次解压 320–590 MiB）；切换语言对只补解压新模型。
 - 测试状态：Android 13 x86_64 模拟器 e2e **14/14** 通过、JVM 单测 **15/15**；**Redmi K40 真机尚未连上 adb，真机麦克风/扬声器/语音打断待复测**（见 [docs/testing.md](docs/testing.md)）。
 
