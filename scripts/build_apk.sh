@@ -7,8 +7,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 ABI="${1:-arm64-v8a}"
-NAME="${2:-localinterp-0.3.1-${ABI}.apk}"
-VERSION="0.3.1"
+NAME="${2:-localinterp-0.4.0-${ABI}.apk}"
+VERSION="0.4.0"
 
 SDK="${ANDROID_SDK_ROOT:-$HOME/android-sdk}"
 BT="$SDK/build-tools/36.0.0"

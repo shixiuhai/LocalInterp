@@ -1,4 +1,4 @@
-# 布局重构调研与设计 · LocalInterp v0.3.1
+# 布局重构调研与设计 · LocalInterp v0.4.0
 
 ## 1. 对 v0.2.0 的诊断（老板反馈“默认不友好、不够现代化”）
 
@@ -178,3 +178,38 @@
 
 - 对话页按下即录、松开才识别，没有实时字幕；这是 PTT 模式的固有延迟（松开后 ASR+MT+TTS 约 1–4 s），换来“绝不会把对侧声音/自己的播报混进来”和零误触。需要实时字幕时用同传页（自动双向、半双工播报）。
 - 模拟器无真实麦克风：PTT 的录音/裁静音/识别通过 `runPttFileTest`（同一 PTT AsrStream 路径）+ 触摸注入验证状态机；真机 K40 需实测按住手感、底噪与翻译时延。
+
+---
+
+## 9. 第四轮：对话渐进上屏、逐阶段取消、乌兹别克语与调试修复（v0.4.0）
+
+### 9.1 本轮输入与诊断
+
+| 反馈 | 根因 | 修复 |
+|---|---|---|
+| 对话模式文本在播报完成后才显示 | v0.3.0 把 `postSegment` 提到播放前，但仍要等 ASR+MT+**TTS 合成（约 3–4 s）**结束才一次性更新；识别原文与译文没有独立回调 | 新增 `onRecognized`（ASR 后立即显示说话侧原文）与 `onTranslated`（MT 后立即显示对侧译文），顺序：原文→译文→合成→播报；同传 live 卡也提前显示译文 |
+| 播放中/播放前不能取消本轮 | `deliverSegment` 一次性跑完 MT→TTS→播放，没有代际号；UI 在 busy 时按钮只是禁用 | `listenTurnGen`/`pttGeneration` 代际号 + `cancelCurrentTurn/cancelCurrentPtt`；每个阶段检查取消；对话页录音可滑出取消；识别/翻译/合成/播报时发起侧按钮变「取消本轮」；同传底部出现「取消本轮」 |
+| 顶部语言切换不确定是否生效 | `changePair` 只停连续同传，未清理 PTT 任务；三页标签靠 `showMain` 重建但缺自动化验证 | `changePair` 加 `stopPtt` + 清对话状态；UI 自动化覆盖选择互换、交换按钮、选择 Oʻzbekcha、运行中切换请求停止 |
+| 调试 WAV 报找不到文件 | 默认路径指向设备上不存在的 `test_input.wav`，手机用户无法自行放入 | 打包 `res/raw/demo_zh_16k.wav`、`demo_en_16k.wav` 内置示例；系统文件选择器导入；列出应用目录已有 WAV；空/不存在路径在结果区给出明确提示 |
+| 中文↔乌兹别克语翻译不对 | HPLT uz↔en 贪心丢词（`Where is the train station?`→缺 stantsiyasi）；`It's/Let's` 缩略式 en→uz 明显更差；HPLT uz-en 对 qalaysiz/tushunmadim/yordam bering/hojatxona 等常用口语误译 | 仅对 uz↔en 启用 beam=4（逐 beam batch=1，长度归一化）；en→uz 前展开英文缩写；uz→en 常用短语校正表 + 引号/重复短语清理；zh→uz 经 en 同步受益 |
+
+### 9.2 取消按钮放哪里（参考同类产品）
+
+- **录音中**：手指滑出按钮 18 dp → 按钮变红「松开取消」，提示区同步「松开取消」，松手不产生任务（WeChat / Parley 模式）。
+- **识别中/翻译中/合成中/播报中**：发起本轮的那一侧按钮原地变红色「取消本轮」（左侧关闭图标）；另一侧保持「按住说 X」，按下即打断上一轮开始新录音（人类新输入优先级最高）。
+- **同传模式**：底部状态行下方出现红色药丸「取消本轮」（仅当有句子在翻译/合成/播报时），点击只取消当前轮并继续监听；大圆停止按钮仍是结束整个会话。
+- 所有按钮带 `contentDescription`，TalkBack 与 UI 自动化可识别当前阶段。
+
+### 9.3 乌兹别克语实测（修复后）
+
+| 输入 | 输出 |
+|---|---|
+| 今天天气很好，我们出去走走吧。（zh→uz） | Bu juda yaxshi kun, keling, bir yurish qilaylik. |
+| Where is the train station?（en→uz） | Temir yo'l qayerda joylashgan? |
+| Salom, qalaysiz?（uz→zh） | 你好,你好吗? |
+| Tushunmadim（uz→zh） | 我不懂你说什么 |
+| Hojatxona qayerda?（uz→zh） | 洗手间在哪里? |
+
+### 9.4 证据
+
+见 `docs/testing-plan.md`、`docs/evidence/{emulator-test-run-v0.4.0.log,ui-test-run-v0.4.0.log,quality-v0.4.0.md,performance-v0.4.0.md,apk-static-check-v0.4.0.log}`。

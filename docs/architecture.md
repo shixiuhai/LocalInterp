@@ -1,4 +1,4 @@
-# 架构设计 · LocalInterp v0.3.1
+# 架构设计 · LocalInterp v0.4.0
 
 ## 1. 总览
 
@@ -135,3 +135,31 @@ AudioRecord 16 kHz PCM16 (200 ms 块)
   4. 双方都匹配 → 仅当 alt 覆盖率 ≥ primary + 0.15 时切换，否则保留门控初选。
 - 仲裁后 `gate.setPreviousLang(langOut)` 纠正粘滞的上一句语言；`flush()` 补记 gate 强制音频，避免尾部只有 force 时无缓冲可重放。
 - **测试钩子**：`lock` 参数原本只锁语言不重试，现在同样走仲裁；模拟器新增 wrong_gate_zh_as_en（中文音频强制 en 包）与 wrong_gate_en_as_zh（英文音频强制 zh 包）回归，均纠正回正确方向并输出正确翻译。
+
+## 12. v0.4.0：渐进式上屏、逐阶段取消、乌兹别克语质量、调试与可测性
+
+### 12.1 渐进式文本（先原文 → 再译文 → 再合成/播报）
+- `Pipeline.Listener` 新增 `onRecognized(lang, text)`、`onTranslated(src, tgt, source, translation)`；`deliverSegment()` 顺序固定为：`onRecognized` → MT → `onTranslated` → TTS synthesize → `postSegment` → AudioTrack 播放。
+- PTT worker 在 ASR 完成后立即调用同一 `deliverSegment`，因此：**松开→原文上屏（说话侧）→译文上屏（对侧）→合成并播报**；同传页 live 卡也提前显示译文。
+- 回调在 worker 线程，`MainActivity` 统一 `runOnUiThread` 更新；`setTalkMain` 对相同文本不重复淡入。
+
+### 12.2 逐阶段取消（状态机 + 代际号）
+- 听/译/播状态：`listenTurnGen`（同传）与 `pttGeneration`（PTT）作废在途任务；`cancelCurrentTurn()` 清空 mtQueue、停播、`muteMic=false`、300 ms 尾音守卫、保持会话继续听；`cancelCurrentPtt()` 清空 pttQueue、`pause/stop` 播放、通知 UI 复位。
+- `deliverSegment(pttGen, listenGen)` 在识别/翻译/合成/落盘前每一步检查代际号，取消后不再 postSegment/播放；`AudioPlayer.stop()` 会唤醒阻塞的 `latch.await`。
+- UI：对话页录音阶段支持滑出按钮取消（`ACTION_MOVE` 超出边界 18dp → 按钮变「松开取消」、提示同步；UP/CANCEL 调 `cancelPushToTalk()`，不创建任务）；识别/翻译/合成/播报阶段，**发起侧按钮变成「取消本轮」**（红色），点一下 `cancelCurrentPtt()`；另一侧仍可按新按钮打断并开始新一轮；同传页底部在 `isBusyTurn()` 时显示「取消本轮」药丸，调 `cancelCurrentTurn()`。
+- 同传页/对话页所有阶段按钮都带 `contentDescription`（「开始同传/停止同传」「按住说 X」「松开结束 · 正在听…」「松开取消」「取消本轮」），供 TalkBack 与 uiautomator 测试使用。
+
+### 12.3 乌兹别克语翻译质量
+- 解码从贪心改为 **逐束 beam=4**（`MtEngine.Direction`）：ONNX decoder 固定 batch=1，逐 beam 调 decoder；score 按长度归一化（length_penalty=1.0），收集 ≥width 个结束候选且最优结束分数 ≥ 最优活跃候选时停止；仅对 HPLT `uz-en` / `en-uz` 开启 beam，其余 OPUS 方向保持贪心控制时延。
+- **英文缩写展开**：`en→uz` 前把 `It's/Let's/don't/...` 展开为 `It is/Let us/do not/...`（HPLT en-uz 对缩略形式明显更差；zh→uz 经英语中转时同样受益）。
+- **短语校正表**：HPLT uz-en 对 `qalaysiz / tushunmadim / yordam bering / hojatxona qayerda / rahmat / bu qancha turadi ...` 等常用口语误译（实测 qalaysiz→“are you staying”、tushunmadim→“I don't want to”），在 uz→en 前按归一化短语直出英文，再走 en→zh 或其它目标；并清理模型输出的包裹引号与重复短语（“Thank you, thank you.”→“Thank you.”）。
+- 结果：`Salom, qalaysiz?` → en “Hello, how are you?” → zh「你好,你好吗?」；`今天天气很好，我们出去走走吧。` zh→en→uz → `Bu juda yaxshi kun, keling, bir yurish qilaylik.`；`Where is the train station?` → `Temir yo'l qayerda joylashgan?`。
+
+### 12.4 调试 WAV 与语言切换
+- 调试弹窗：打包 `res/raw/demo_zh_16k.wav`、`demo_en_16k.wav` 两个内置示例；「选择手机里的 WAV…」走 `ACTION_OPEN_DOCUMENT` 复制到应用目录；列出应用目录已有 WAV；路径为空/不存在时在结果区给出明确提示（不再只弹 Toast）；`runFileTest` 校验与结果反馈同一区域。弹窗套 ScrollView 防止小屏截断。
+- `changePair()` 之前只停同传会话；新增 `stopPtt()` + 清空对话状态，保证切换/互换语言对时不会残留旧语言的 PTT 任务；`showMain()` 重建三页标签与占位文案，`pipeline.setPair` 同步；UI 测试覆盖选择互换、互换按钮、运行中切换三种路径。
+
+### 12.5 测试能力
+- 新增 `tests/make_fixtures.py` 生成 4 轮交替、10 dB 噪声、纯背景噪声 WAV；`run_emulator_tests.sh` 增加序列断言（严格 `lang=` 顺序）与 0 段断言；`runPttFileTest` 输出回调顺序 `events=recognized,translated,segment`。
+- 新增 `tests/run_ui_tests.py`（uiautomator + `input motionevent`，关闭动画缩放避免 uiautomator 等不到 idle）：21 项交互断言，含 PTT 单侧激活/滑出取消/松开复位、语言切换全页联动、运行中切换停止、调试 WAV 内置示例完整跑通。
+- 测试方法、指标口径与真机清单见 `docs/testing-plan.md`。

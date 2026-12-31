@@ -13,6 +13,7 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.InputType;
@@ -38,7 +39,11 @@ import com.shixiuhai.localinterp.core.Segment;
 import com.shixiuhai.localinterp.ui.Ui;
 
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 
@@ -106,6 +111,7 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
     private TextView liveTrans;
     private LinearLayout transcriptBox;
     private TextView bottomStatus;
+    private TextView listenCancel;
     private FrameLayout startBtn;
     private ImageView startIcon;
     private View listenPulse;
@@ -131,7 +137,9 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
     private FrameLayout talkFlipBtn;
     private int talkHoldingSide = -1;  // 0 = upper (对方), 1 = lower (我)
     private int talkBusySide = -1;
+    private boolean talkCancelArmed = false;  // finger dragged off the hold button -> release cancels
     private static final int PENDING_TALK = -2;
+    private static final int REQ_PICK_WAV = 2002;
 
     // read / text panel
     private EditText readInput;
@@ -334,6 +342,7 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
         titleBox.addView(headerSub);
         top.addView(titleBox, Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         settingsBtn = Ui.iconButton(this, R.drawable.ic_settings, Ui.TEXT, Ui.SURFACE, 42, 21, true);
+        settingsBtn.setContentDescription("设置");
         settingsBtn.setOnClickListener(v -> showSettingsSheet());
         top.addView(settingsBtn);
         root.addView(top);
@@ -344,6 +353,7 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
         pairBar.setPadding(dp(6), dp(5), dp(6), dp(5));
         LinearLayout pillA = languagePill(true);
         FrameLayout swap = Ui.iconButton(this, R.drawable.ic_swap, Ui.MUTED, Ui.SURFACE_2, 38, 19, false);
+        swap.setContentDescription("交换语言");
         swap.setOnClickListener(v -> {
             v.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP);
             changePair(pairB, pairA);
@@ -384,6 +394,7 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
             item.setBackground(Ui.ripple(this, Ui.round(this, Color.TRANSPARENT, 18), Ui.rippleColor()));
             item.setClickable(true);
             item.setFocusable(true);
+            item.setContentDescription(labels[i]);
             FrameLayout wrap = new FrameLayout(this);
             ImageView icon = Ui.iconView(this, icons[i], Ui.MUTED, 21);
             wrap.addView(icon);
@@ -427,8 +438,18 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
     }
 
     private void refreshPairUi() {
-        if (pairNameA != null) pairNameA.setText(Langs.name(pairA));
-        if (pairNameB != null) pairNameB.setText(Langs.name(pairB));
+        if (pairNameA != null) {
+            pairNameA.setText(Langs.name(pairA));
+            if (pairNameA.getParent() instanceof View) {
+                ((View) pairNameA.getParent()).setContentDescription("语言 A：" + Langs.name(pairA));
+            }
+        }
+        if (pairNameB != null) {
+            pairNameB.setText(Langs.name(pairB));
+            if (pairNameB.getParent() instanceof View) {
+                ((View) pairNameB.getParent()).setContentDescription("语言 B：" + Langs.name(pairB));
+            }
+        }
         if (emptySub != null) {
             emptySub.setText("说 " + Langs.name(pairA) + " 或 " + Langs.name(pairB) + "，自动识别并翻成另一种语言");
         }
@@ -465,7 +486,7 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
         listenScroll.setFillViewport(true);
         listenScroll.setClipToPadding(false);
         listenContent = Ui.col(this);
-        listenContent.setPadding(dp(16), dp(8), dp(16), dp(150));
+        listenContent.setPadding(dp(16), dp(8), dp(16), dp(186));
         listenScroll.addView(listenContent);
         panel.addView(listenScroll, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
@@ -521,9 +542,23 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
         bottomStatus.setEllipsize(TextUtils.TruncateAt.END);
         ctl.addView(bottomStatus, Ui.margins(Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT), 0, 0, 0, dp(4)));
+        listenCancel = Ui.text(this, "取消本轮", 12, Ui.DANGER, true);
+        listenCancel.setGravity(Gravity.CENTER);
+        listenCancel.setPadding(dp(16), dp(6), dp(16), dp(6));
+        listenCancel.setBackground(Ui.ripple(this, Ui.round(this, Ui.DANGER_SOFT, 999), Ui.rippleColor()));
+        listenCancel.setContentDescription("取消本轮");
+        listenCancel.setVisibility(View.GONE);
+        listenCancel.setOnClickListener(v -> {
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP);
+            pipeline.cancelCurrentTurn();
+            updateListenCancelUi();
+        });
+        ctl.addView(listenCancel, Ui.margins(Ui.lp(LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT), 0, 0, 0, dp(4)));
         FrameLayout row = new FrameLayout(this);
         FrameLayout ttsBtn = Ui.iconButton(this, R.drawable.ic_volume, Ui.ACCENT, Ui.SURFACE, 48, 22, true);
         ttsIcon = (ImageView) ttsBtn.getChildAt(0);
+        ttsBtn.setContentDescription("语音播报");
         ttsBtn.setOnClickListener(v -> setTtsEnabled(!ttsEnabled));
         row.addView(ttsBtn, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.START | Gravity.CENTER_VERTICAL));
         FrameLayout micBox = new FrameLayout(this);
@@ -532,6 +567,7 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
         listenPulse.setVisibility(View.INVISIBLE);
         micBox.addView(listenPulse, new FrameLayout.LayoutParams(dp(72), dp(72), Gravity.CENTER));
         startBtn = new FrameLayout(this);
+        startBtn.setContentDescription("开始同传");
         startBtn.setBackground(Ui.ripple(this, Ui.round(this, Ui.ACCENT, 999), Ui.rippleColor()));
         startBtn.setClickable(true);
         startBtn.setFocusable(true);
@@ -571,6 +607,7 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
         talkDividerHint.setEllipsize(TextUtils.TruncateAt.END);
         middle.addView(talkDividerHint, Ui.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         talkFlipBtn = Ui.iconButton(this, R.drawable.ic_flip, Ui.MUTED, Ui.SURFACE, 38, 19, true);
+        talkFlipBtn.setContentDescription("翻转上半屏");
         talkFlipBtn.setAlpha(0.55f);
         talkFlipBtn.setOnClickListener(v -> {
             v.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP);
@@ -654,6 +691,16 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
         v.setOnTouchListener((view, ev) -> {
             int action = ev.getActionMasked();
             if (action == MotionEvent.ACTION_DOWN) {
+                if (talkHoldingSide < 0 && talkBusySide == side) {
+                    // The active side's button is "取消本轮" while recognizing/translating/speaking.
+                    view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP);
+                    pipeline.cancelCurrentPtt();
+                    talkBusySide = -1;
+                    talkCancelArmed = false;
+                    if (talkDividerHint != null) talkDividerHint.setText("已取消本轮");
+                    refreshTalkUi();
+                    return true;
+                }
                 if (!hasRecordPermission()) {
                     pendingMode = PENDING_TALK;
                     requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_PERMS);
@@ -666,17 +713,43 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
                     view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP);
                     talkHoldingSide = side;
                     talkBusySide = -1;
-                    if (talkDividerHint != null) talkDividerHint.setText("正在听… 松开结束");
+                    talkCancelArmed = false;
+                    if (talkDividerHint != null) talkDividerHint.setText("正在听… 松开结束 · 移出按钮取消");
                     refreshTalkUi();
+                }
+                return true;
+            }
+            if (action == MotionEvent.ACTION_MOVE) {
+                if (talkHoldingSide == side) {
+                    // Slide the finger off the button to cancel this utterance (WeChat/Parley style).
+                    int margin = dp(18);
+                    boolean outside = ev.getX() < -margin || ev.getY() < -margin
+                            || ev.getX() > view.getWidth() + margin || ev.getY() > view.getHeight() + margin;
+                    if (outside != talkCancelArmed) {
+                        talkCancelArmed = outside;
+                        view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP);
+                        if (talkDividerHint != null) {
+                            talkDividerHint.setText(outside ? "松开取消" : "正在听… 松开结束 · 移出按钮取消");
+                        }
+                        refreshTalkUi();
+                    }
                 }
                 return true;
             }
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
                 if (talkHoldingSide == side) {
-                    pipeline.finishPushToTalk();
-                    talkHoldingSide = -1;
-                    talkBusySide = side;
-                    if (talkDividerHint != null) talkDividerHint.setText("正在识别…");
+                    if (talkCancelArmed) {
+                        pipeline.cancelPushToTalk();
+                        talkHoldingSide = -1;
+                        talkBusySide = -1;
+                        if (talkDividerHint != null) talkDividerHint.setText("已取消");
+                    } else {
+                        pipeline.finishPushToTalk();
+                        talkHoldingSide = -1;
+                        talkBusySide = side;
+                        if (talkDividerHint != null) talkDividerHint.setText("正在识别…");
+                    }
+                    talkCancelArmed = false;
                     refreshTalkUi();
                 }
                 return true;
@@ -690,6 +763,7 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
         if (talkUpperMain == null) return;
         talkHoldingSide = -1;
         talkBusySide = -1;
+        talkCancelArmed = false;
         setTalkMain(talkUpperMain, "按住下方按钮说 " + Langs.name(pairB), true, false);
         talkUpperCaption.setText("对方说 " + Langs.name(pairB) + " · 译文显示在下方");
         setTalkMain(talkLowerMain, "按住下方按钮说 " + Langs.name(pairA), true, false);
@@ -756,14 +830,18 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
         int fg;
         int bg;
         String text;
-        if (holding) {
+        if (holding && talkCancelArmed) {
+            fg = Ui.ON_ACCENT;
+            bg = Ui.DANGER;
+            text = "松开取消";
+        } else if (holding) {
             fg = Ui.ON_ACCENT;
             bg = Ui.ACCENT;
             text = "松开结束 · 正在听…";
         } else if (busy) {
-            fg = Ui.ACCENT;
-            bg = Ui.ACCENT_SOFT;
-            text = "正在识别翻译…";
+            fg = Ui.DANGER;
+            bg = Ui.DANGER_SOFT;
+            text = "取消本轮";
         } else {
             fg = Ui.ACCENT;
             bg = Ui.ACCENT_SOFT;
@@ -773,9 +851,12 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
         btn.setTextColor(fg);
         btn.setCompoundDrawableTintList(ColorStateList.valueOf(fg));
         btn.setCompoundDrawablesRelativeWithIntrinsicBounds(
-                holding ? R.drawable.ic_wave : R.drawable.ic_mic, 0, 0, 0);
+                holding ? (talkCancelArmed ? R.drawable.ic_close : R.drawable.ic_wave)
+                        : (busy ? R.drawable.ic_close : R.drawable.ic_mic),
+                0, 0, 0);
         btn.setBackground(Ui.ripple(this, Ui.round(this, bg, 999), Ui.rippleColor()));
-        btn.setAlpha(otherHolding ? 0.38f : (busy ? 0.72f : 1f));
+        btn.setContentDescription(text);
+        btn.setAlpha(otherHolding ? 0.38f : 1f);
         btn.setScaleX(holding ? 0.98f : 1f);
         btn.setScaleY(holding ? 0.98f : 1f);
         btn.setEnabled(!otherHolding);
@@ -827,11 +908,13 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
 
         LinearLayout btnRow = Ui.row(this);
         TextView trBtn = Ui.button(this, "翻译并朗读", true);
+        trBtn.setContentDescription("翻译并朗读");
         trBtn.setCompoundDrawablePadding(dp(8));
         trBtn.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_volume, 0, 0, 0);
         trBtn.setCompoundDrawableTintList(ColorStateList.valueOf(Ui.ON_ACCENT));
         trBtn.setOnClickListener(v -> runRead(true));
         TextView speakBtn = Ui.button(this, "仅朗读", false);
+        speakBtn.setContentDescription("仅朗读");
         speakBtn.setOnClickListener(v -> runRead(false));
         LinearLayout.LayoutParams p1 = Ui.lp(0, dp(52), 1f);
         p1.setMargins(0, 0, dp(6), 0);
@@ -887,6 +970,7 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
         pipeline.stopPtt();
         talkHoldingSide = -1;
         talkBusySide = -1;
+        talkCancelArmed = false;
         if (idx == TAB_TALK) {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         } else {
@@ -916,6 +1000,7 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
         }
         lockedLang = Pipeline.LOCK_AUTO;
         updateRunningUi(false);
+        updateListenCancelUi();
     }
 
     // ------------------------------------------------------------------ bottom sheets
@@ -1064,31 +1149,151 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
     }
 
     private void showDebugDialog() {
-        LinearLayout box = Ui.col(this);
-        box.setPadding(dp(20), dp(16), dp(20), dp(8));
-        box.addView(Ui.text(this, "16 kHz 单声道 WAV，走完整链路：VAD → 等待窗 → TinyASR → 翻译 → Piper", 12, Ui.MUTED, false));
-        filePathEdit = new EditText(this);
         File ext = getExternalFilesDir(null);
-        File defaultWav = new File(ext == null ? getFilesDir() : ext, "test_input.wav");
-        filePathEdit.setText(defaultWav.getAbsolutePath());
+        File dir = ext == null ? getFilesDir() : ext;
+        dir.mkdirs();
+        LinearLayout box = Ui.col(this);
+        box.setPadding(dp(20), dp(12), dp(20), dp(8));
+        box.addView(Ui.text(this, "16 kHz 单声道 WAV，走完整链路：VAD → 等待窗 → TinyASR → 翻译 → Piper", 12, Ui.MUTED, false));
+
+        // Built-in demo clips: always work, no file hunting on the phone.
+        LinearLayout demoRow = Ui.row(this);
+        TextView demoZh = Ui.button(this, "内置示例：中文", false);
+        demoZh.setContentDescription("内置示例中文");
+        demoZh.setOnClickListener(v -> loadDemoWav(R.raw.demo_zh_16k, "demo_zh_16k.wav"));
+        TextView demoEn = Ui.button(this, "内置示例：English", false);
+        demoEn.setContentDescription("内置示例English");
+        demoEn.setOnClickListener(v -> loadDemoWav(R.raw.demo_en_16k, "demo_en_16k.wav"));
+        LinearLayout.LayoutParams d1 = Ui.lp(0, dp(42), 1f);
+        d1.setMargins(0, dp(8), dp(4), 0);
+        LinearLayout.LayoutParams d2 = Ui.lp(0, dp(42), 1f);
+        d2.setMargins(dp(4), dp(8), 0, 0);
+        demoRow.addView(demoZh, d1);
+        demoRow.addView(demoEn, d2);
+        box.addView(demoRow);
+
+        TextView pick = Ui.button(this, "选择手机里的 WAV 文件…", false);
+        pick.setContentDescription("选择手机WAV");
+        pick.setOnClickListener(v -> {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("audio/*");
+            try {
+                startActivityForResult(intent, REQ_PICK_WAV);
+            } catch (Exception e) {
+                if (fileResult != null) fileResult.setText("无法打开系统文件选择器: " + e.getMessage());
+            }
+        });
+        box.addView(pick, Ui.margins(Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, dp(42)), 0, dp(8), 0, dp(8)));
+
+        // Existing WAV files in the app's external files directory (e.g. pushed via adb).
+        File[] existing = dir.listFiles((d, name) -> name.toLowerCase(Locale.US).endsWith(".wav"));
+        if (existing != null && existing.length > 0) {
+            Arrays.sort(existing, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+            LinearLayout wavList = Ui.col(this);
+            wavList.addView(Ui.text(this, "目录里已有的 WAV（点击选用）", 11, Ui.MUTED, true));
+            int shown = 0;
+            for (File f : existing) {
+                if (shown++ >= 4) break;
+                TextView row = Ui.text(this, f.getName(), 13, Ui.ACCENT, true);
+                row.setPadding(dp(4), dp(6), dp(4), dp(6));
+                row.setContentDescription("选用 " + f.getName());
+                row.setOnClickListener(v -> {
+                    filePathEdit.setText(f.getAbsolutePath());
+                    if (fileResult != null) fileResult.setText("已选择 " + f.getName() + "，点「运行文件测试」");
+                });
+                wavList.addView(row);
+            }
+            box.addView(wavList, Ui.margins(Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT), 0, 0, 0, dp(6)));
+        }
+
+        filePathEdit = new EditText(this);
+        File defaultWav = new File(dir, "test_input.wav");
+        filePathEdit.setHint("选择 WAV 后的文件路径（也可手动填写）");
+        if (defaultWav.isFile()) filePathEdit.setText(defaultWav.getAbsolutePath());
         filePathEdit.setTextSize(12);
         filePathEdit.setTextColor(Ui.TEXT);
+        filePathEdit.setHintTextColor(Ui.MUTED);
         filePathEdit.setBackground(Ui.roundStroke(this, Ui.SURFACE_2, Ui.BORDER, 12));
         filePathEdit.setPadding(dp(10), dp(8), dp(10), dp(8));
         box.addView(filePathEdit, Ui.margins(Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT), 0, dp(10), 0, dp(10)));
+                LinearLayout.LayoutParams.WRAP_CONTENT), 0, dp(4), 0, dp(8)));
+
         TextView fileBtn = Ui.button(this, "运行文件测试", true);
+        fileBtn.setContentDescription("运行文件测试");
         fileBtn.setOnClickListener(v -> runFileTest());
         box.addView(fileBtn, Ui.lp(LinearLayout.LayoutParams.MATCH_PARENT, dp(46)));
-        fileResult = Ui.text(this, "日志与输出 WAV 保存在应用外部文件目录", 11, Ui.MUTED, false);
+        fileResult = Ui.text(this, "结果与输出 WAV 保存在：" + dir.getAbsolutePath(), 11, Ui.MUTED, false);
         fileResult.setTypeface(Typeface.MONOSPACE);
         fileResult.setPadding(0, dp(10), 0, 0);
         box.addView(fileResult);
+
+        ScrollView sc = new ScrollView(this);
+        sc.addView(box);
         new AlertDialog.Builder(this)
                 .setTitle("调试 · WAV 文件测试")
-                .setView(box)
+                .setView(sc)
                 .setPositiveButton("关闭", null)
                 .show();
+    }
+
+    /** Copies one of the bundled 16 kHz demo clips out of res/raw so the debug test always has a file. */
+    private void loadDemoWav(int resId, String fileName) {
+        File ext = getExternalFilesDir(null);
+        File dir = ext == null ? getFilesDir() : ext;
+        dir.mkdirs();
+        final File out = new File(dir, fileName);
+        new Thread(() -> {
+            try (InputStream in = getResources().openRawResource(resId);
+                 OutputStream os = new FileOutputStream(out)) {
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+                runOnUiThread(() -> {
+                    if (filePathEdit != null) filePathEdit.setText(out.getAbsolutePath());
+                    if (fileResult != null) fileResult.setText("已载入内置示例 " + fileName + "，点「运行文件测试」");
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    if (fileResult != null) fileResult.setText("载入示例失败: " + e.getMessage());
+                });
+            }
+        }, "demo-wav").start();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_PICK_WAV && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            final Uri uri = data.getData();
+            new Thread(() -> {
+                File ext = getExternalFilesDir(null);
+                File dir = ext == null ? getFilesDir() : ext;
+                dir.mkdirs();
+                final File out = new File(dir, "picked_" + System.currentTimeMillis() + ".wav");
+                try (InputStream in = getContentResolver().openInputStream(uri);
+                     OutputStream os = new FileOutputStream(out)) {
+                    if (in == null) throw new java.io.IOException("无法读取所选文件");
+                    byte[] buf = new byte[16384];
+                    int n;
+                    long total = 0;
+                    while ((n = in.read(buf)) > 0) {
+                        total += n;
+                        if (total > 50L * 1024 * 1024) throw new java.io.IOException("文件超过 50 MB");
+                        os.write(buf, 0, n);
+                    }
+                    runOnUiThread(() -> {
+                        if (filePathEdit != null) filePathEdit.setText(out.getAbsolutePath());
+                        if (fileResult != null) fileResult.setText("已导入 " + out.getName() + "，点「运行文件测试」");
+                    });
+                } catch (Exception e) {
+                    runOnUiThread(() -> {
+                        if (fileResult != null) fileResult.setText("导入失败: " + e.getMessage());
+                    });
+                }
+            }, "pick-wav").start();
+        }
     }
 
     // ------------------------------------------------------------------ global pair / settings
@@ -1096,6 +1301,10 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
     private void changePair(String newA, String newB) {
         if (newA.equals(newB)) return;
         if (pipeline.isRunning()) stopSession();
+        pipeline.stopPtt();
+        talkHoldingSide = -1;
+        talkBusySide = -1;
+        talkCancelArmed = false;
         pairA = newA;
         pairB = newB;
         prefs.edit().putString("pairA", pairA).putString("pairB", pairB).apply();
@@ -1158,6 +1367,7 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
         stopService(new Intent(this, InterpreterService.class));
         pipeline.stop();
         updateRunningUi(false);
+        updateListenCancelUi();
         if (tab == TAB_LISTEN) {
             if (bottomStatus != null) bottomStatus.setText("轻点麦克风开始同传");
             if (transcriptBox != null && transcriptBox.getChildCount() == 0) {
@@ -1170,6 +1380,7 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
     }
 
     private void updateRunningUi(boolean running) {
+        if (startBtn != null) startBtn.setContentDescription(running ? "停止同传" : "开始同传");
         if (startIcon != null) {
             startIcon.setImageResource(running ? R.drawable.ic_stop : R.drawable.ic_mic);
             int fg = running ? 0xFFFFFFFF : Ui.ON_ACCENT;
@@ -1179,6 +1390,14 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
         }
         updatePulse(running);
         if (talkUpperMic != null) refreshTalkUi();
+        updateListenCancelUi();
+    }
+
+    /** Shows the "取消本轮" pill only while a listen-mode segment is being translated/played. */
+    private void updateListenCancelUi() {
+        if (listenCancel == null) return;
+        boolean show = pipeline.isRunning() && tab == TAB_LISTEN && pipeline.isBusyTurn();
+        listenCancel.setVisibility(show ? View.VISIBLE : View.GONE);
     }
 
     /** Subtle expanding ring behind the listen mic while the microphone is active. */
@@ -1281,15 +1500,21 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
 
     private void runFileTest() {
         String path = filePathEdit == null ? "" : filePathEdit.getText().toString().trim();
-        File wav = new File(path);
-        if (!wav.isFile()) {
-            Toast.makeText(this, "找不到 WAV 文件: " + path, Toast.LENGTH_LONG).show();
-            return;
-        }
         File outDir = getExternalFilesDir(null);
         if (outDir == null) outDir = getFilesDir();
         final File dir = outDir;
+        if (path.isEmpty()) {
+            if (fileResult != null) fileResult.setText("还没有选择文件：点上方「内置示例」或「选择手机里的 WAV」");
+            return;
+        }
+        File wav = new File(path);
+        if (!wav.isFile()) {
+            if (fileResult != null) fileResult.setText("找不到文件：\n" + path
+                    + "\n请点上方「内置示例」或「选择手机里的 WAV」重新选择");
+            return;
+        }
         readMode = false;
+        if (fileResult != null) fileResult.setText("运行中：" + wav.getName() + " …");
         if (readStatus != null) readStatus.setText("文件测试运行中…");
         new Thread(() -> {
             try {
@@ -1343,6 +1568,7 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
     public void onStatus(String status) {
         runOnUiThread(() -> {
             if (bottomStatus != null) bottomStatus.setText(status);
+            updateListenCancelUi();
             if (tab == TAB_TALK && talkDividerHint != null && status != null
                     && (status.startsWith("正在听") || status.startsWith("正在识别")
                     || status.startsWith("正在翻译") || status.startsWith("正在合成")
@@ -1361,6 +1587,7 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
             if (holding) {
                 talkHoldingSide = side >= 0 ? side : 0;
                 talkBusySide = -1;
+                talkCancelArmed = false;
             } else if (busy) {
                 talkHoldingSide = -1;
                 if (side >= 0) talkBusySide = side;
@@ -1401,6 +1628,57 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
     }
 
     @Override
+    public void onRecognized(String lang, String text) {
+        runOnUiThread(() -> {
+            String name = Langs.has(lang) ? Langs.name(lang) : "";
+            if (liveSource != null && Langs.has(lang)) {
+                if (emptyState != null) emptyState.setVisibility(View.GONE);
+                if (liveCard != null) liveCard.setVisibility(View.VISIBLE);
+                liveSource.setText(text);
+                String tgt = Langs.other(pairA, pairB, lang);
+                liveDir.setText("识别到 " + name + "  →  " + Langs.name(tgt));
+                liveTrans.setText("翻译中…");
+                liveTrans.setTextColor(Ui.MUTED);
+            }
+            if (talkUpperMain != null && Langs.has(lang)) {
+                // Show the recognized source text on the speaker's side immediately.
+                if (pairA.equals(lang)) {
+                    setTalkMain(talkLowerMain, text, false, false);
+                    talkLowerCaption.setText("原文 · " + name);
+                    if (talkUpperCaption != null) talkUpperCaption.setText("正在翻译成 " + Langs.name(pairB) + "…");
+                } else {
+                    setTalkMain(talkUpperMain, text, false, false);
+                    talkUpperCaption.setText("原文 · " + name);
+                    if (talkLowerCaption != null) talkLowerCaption.setText("正在翻译成 " + Langs.name(pairA) + "…");
+                }
+            }
+        });
+    }
+
+    @Override
+    public void onTranslated(String srcLang, String tgtLang, String source, String translation) {
+        runOnUiThread(() -> {
+            String srcName = Langs.has(srcLang) ? Langs.name(srcLang) : "";
+            String tgtName = Langs.has(tgtLang) ? Langs.name(tgtLang) : "";
+            if (liveTrans != null && Langs.has(srcLang) && Langs.has(tgtLang)) {
+                liveTrans.setText(translation);
+                liveTrans.setTextColor(Ui.TEXT);
+                liveDir.setText(srcName + "  →  " + tgtName);
+            }
+            if (talkUpperMain != null && Langs.has(srcLang) && Langs.has(tgtLang)) {
+                // Show the translation on the listener's side before TTS synthesis/playback.
+                if (pairA.equals(srcLang)) {
+                    setTalkMain(talkUpperMain, translation, false, true);
+                    talkUpperCaption.setText("译文 · 来自 " + srcName);
+                } else {
+                    setTalkMain(talkLowerMain, translation, false, true);
+                    talkLowerCaption.setText("译文 · 来自 " + srcName);
+                }
+            }
+        });
+    }
+
+    @Override
     public void onSegment(Segment seg) {
         runOnUiThread(() -> {
             String srcName = Langs.name(seg.srcLang);
@@ -1428,11 +1706,18 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
                     setTalkMain(talkLowerMain, seg.translation, false, true);
                     talkLowerCaption.setText("译文 · 来自 " + srcName);
                 }
-                talkHoldingSide = -1;
-                talkBusySide = -1;
-                if (talkDividerHint != null) talkDividerHint.setText("按住说话 · 松开翻译");
+                if (talkHoldingSide < 0 && talkBusySide >= 0) {
+                    // Text is on screen; playback/remaining work is still cancellable.
+                    if (talkDividerHint != null) talkDividerHint.setText("正在播报 · 点「取消本轮」可停止");
+                } else {
+                    talkHoldingSide = -1;
+                    talkBusySide = -1;
+                    talkCancelArmed = false;
+                    if (talkDividerHint != null) talkDividerHint.setText("按住说话 · 松开翻译");
+                }
                 refreshTalkUi();
             }
+            updateListenCancelUi();
             if (readMode) {
                 if (readOutput != null) readOutput.setText(seg.translation);
                 if (readStatus != null) {
@@ -1489,9 +1774,11 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
         runOnUiThread(() -> {
             Toast.makeText(this, message, Toast.LENGTH_LONG).show();
             if (bottomStatus != null) bottomStatus.setText("错误: " + message);
+            updateListenCancelUi();
             if (talkHoldingSide >= 0 || talkBusySide >= 0) {
                 talkHoldingSide = -1;
                 talkBusySide = -1;
+                talkCancelArmed = false;
                 refreshTalkUi();
             }
             updateRunningUi(pipeline.isRunning());

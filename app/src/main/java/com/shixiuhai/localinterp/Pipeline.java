@@ -44,6 +44,10 @@ public final class Pipeline {
     public interface Listener {
         void onStatus(String status);
         void onPartial(String text, String lang);
+        /** Recognized source text is ready (shown before translation/TTS). */
+        void onRecognized(String lang, String text);
+        /** Translation text is ready (shown before TTS synthesis/playback). */
+        void onTranslated(String srcLang, String tgtLang, String source, String translation);
         void onSegment(Segment segment);
         void onError(String message);
 
@@ -91,12 +95,15 @@ public final class Pipeline {
     private volatile int mode = MODE_LISTEN;
     private volatile String pairA = Langs.ZH;
     private volatile String pairB = Langs.EN;
+    private volatile int listenTurnGen;   // invalidates an in-flight translate/TTS/play turn on cancel
+    private volatile boolean turnBusy;    // listen mode: a segment is being translated / synthesized / played
 
     // Push-to-talk (face-to-face): capture while a side button is held, transcribe in the side's
     // fixed language after release, translate to the other side's language and speak it.
     private final ArrayBlockingQueue<PttJob> pttQueue = new ArrayBlockingQueue<>(4);
     private volatile boolean pttHolding;
     private volatile boolean pttCancel;
+    private volatile boolean pttAbort;
     private volatile String pttLang;
     private volatile int pttBusyCount;
     private volatile float pttLevel;
@@ -238,6 +245,11 @@ public final class Pipeline {
         return running;
     }
 
+    /** True while a listen-mode segment is in translation / synthesis / playback (cancellable). */
+    public boolean isBusyTurn() {
+        return turnBusy;
+    }
+
     public String getLockedLang() {
         return lockedLang;
     }
@@ -312,6 +324,8 @@ public final class Pipeline {
         this.muteMic = false;
         this.ttsPlaying = false;
         this.echoGuardUntilMs = 0L;
+        this.listenTurnGen++;
+        this.turnBusy = false;
         this.nextSegmentId = 0;
         audioQueue.clear();
         mtQueue.clear();
@@ -370,6 +384,7 @@ public final class Pipeline {
         pttLang = srcLang;
         pttHolding = true;
         pttCancel = false;
+        pttAbort = false;
         pttLevel = 0f;
         final boolean useTts = ttsEnabled;
         final String langFinal = srcLang;
@@ -386,11 +401,63 @@ public final class Pipeline {
         if (pttHolding) pttHolding = false;
     }
 
+    /**
+     * Slide-out cancel: discard the utterance currently being held without creating a job.
+     * Previous queued/playing work (from an earlier press) is left alone.
+     */
+    public void cancelPushToTalk() {
+        if (!pttHolding && !pttAbort) return;
+        pttHolding = false;
+        pttAbort = true;
+        pttLevel = 0f;
+        postStatus("已取消");
+        notifyPtt(false, pttBusyCount > 0, pttLang);
+    }
+
+    /**
+     * Cancel the whole in-flight PTT round (recognizing, translating, synthesizing or speaking).
+     * Invalidates the worker job via pttGeneration, drains the queue and stops playback.
+     */
+    public synchronized void cancelCurrentPtt() {
+        pttGeneration++;
+        pttHolding = false;
+        pttCancel = true;
+        pttAbort = false;
+        pttQueue.clear();
+        pttBusyCount = 0;
+        pttLang = null;
+        pttLevel = 0f;
+        player.stop();
+        notifyPtt(false, false, null);
+        postStatus("已取消本轮");
+    }
+
+    /**
+     * Cancel the current listen-mode turn (translation / synthesis / playback) while keeping the
+     * session alive: drops queued segments, stops playback and resumes clean listening.
+     */
+    public void cancelCurrentTurn() {
+        listenTurnGen++;
+        mtQueue.clear();
+        turnBusy = false;
+        player.stop();
+        muteMic = false;
+        echoGuardUntilMs = SystemClock.uptimeMillis() + 300L;
+        postStatus(running ? (mode == MODE_CONVERSATION ? "已取消本轮 · 正在听对话…" : "已取消本轮 · 正在听…")
+                : "已取消本轮");
+    }
+
+    private boolean isCancelled(int pttGen, int listenGen) {
+        if (pttGen >= 0) return pttGen != pttGeneration;
+        return listenGen != listenTurnGen;
+    }
+
     /** Cancel capture/processing (tab switch, stop, leaving the app). */
     public synchronized void stopPtt() {
         pttGeneration++;
         pttHolding = false;
         pttCancel = true;
+        pttAbort = false;
         pttQueue.clear();
         pttBusyCount = 0;
         pttLang = null;
@@ -409,6 +476,7 @@ public final class Pipeline {
         pttGeneration++;
         pttHolding = false;
         pttCancel = true;
+        pttAbort = false;
         pttQueue.clear();
         pttBusyCount = 0;
         pttLang = null;
@@ -447,7 +515,7 @@ public final class Pipeline {
             int speechSamples = 0;
             int total = 0;
             short[] buf = new short[1600];  // 100 ms
-            while (pttHolding && !pttCancel && gen == pttGeneration && total < 16000 * 30) {
+            while (pttHolding && !pttCancel && !pttAbort && gen == pttGeneration && total < 16000 * 30) {
                 int n = record.read(buf, 0, buf.length);
                 if (n <= 0) continue;
                 float[] chunk = new float[n];
@@ -468,6 +536,11 @@ public final class Pipeline {
                 }
             }
             pttLevel = 0f;
+            if (pttAbort) {
+                pttAbort = false;
+                notifyPtt(false, pttBusyCount > 0, pttLang);
+                return;
+            }
             if (gen != pttGeneration || pttCancel) return;
             if (firstSpeech >= 0 && speechSamples >= 1600) {  // at least ~100 ms of speech
                 List<float[]> trimmed = new ArrayList<>(recorded.subList(firstSpeech, lastSpeech + 1));
@@ -590,7 +663,7 @@ public final class Pipeline {
             postStatus("没有识别到内容，请重说");
             return;
         }
-        deliverSegment(job.id, src, text, System.currentTimeMillis(), job.tts);
+        deliverSegment(job.id, src, text, System.currentTimeMillis(), job.tts, job.generation, -1);
     }
 
     private void audioLoop() {
@@ -695,6 +768,7 @@ public final class Pipeline {
                     // playback and the echo tail, microphone audio is never fed to ASR. This stops
                     // the app's own voice from being recognized and looping back as new input.
                     muteMic = true;
+                    turnBusy = true;
                     audioQueue.clear();
                     int id = nextSegmentId++;
                     if (!mtQueue.offer(new Pending(id, lang, text, eouAtMs))) {
@@ -745,23 +819,32 @@ public final class Pipeline {
         String a = pairA;
         String b = pairB;
         String src = Langs.has(p.lang) ? p.lang : a;
-        deliverSegment(p.id, src, p.text, p.eouAtMs, ttsEnabled);
-        if (running && !stopRequested) {
+        int lg = listenTurnGen;
+        deliverSegment(p.id, src, p.text, p.eouAtMs, ttsEnabled, -1, lg);
+        if (running && !stopRequested && lg == listenTurnGen) {
             postStatus(mode == MODE_CONVERSATION ? "正在听对话…" : "正在听…");
         }
     }
 
     /**
      * Shared MT -> TTS -> playback -> Segment delivery. Called from the continuous session worker
-     * and from the push-to-talk worker. The segment is posted before playback starts so the text
-     * is visible while the translated voice is still speaking.
+     * (pttGen = -1) and from the push-to-talk worker (pttGen = job generation).
+     *
+     * Order is progressive so text appears before speech: onRecognized -> MT -> onTranslated ->
+     * TTS synthesis -> Segment -> playback. Each stage checks the cancellation token, so the
+     * active side's "取消本轮" button (or the listen cancel pill) can stop a round at any point.
      */
-    private void deliverSegment(int id, String src, String text, long eouAtMs, boolean useTts) {
+    private void deliverSegment(int id, String src, String text, long eouAtMs, boolean useTts,
+                                int pttGen, int listenGen) {
         String a = pairA;
         String b = pairB;
         String tgt = Langs.other(a, b, src);
         boolean played = false;
         try {
+            if (isCancelled(pttGen, listenGen)) return;
+            Listener l0 = listener;
+            if (l0 != null) l0.onRecognized(src, text);
+
             long t0 = System.currentTimeMillis();
             postStatus("正在翻译…");
             String trans;
@@ -773,6 +856,9 @@ public final class Pipeline {
                 note = "mt-error";
             }
             long mtMs = System.currentTimeMillis() - t0;
+            if (isCancelled(pttGen, listenGen)) return;
+            Listener l1 = listener;
+            if (l1 != null) l1.onTranslated(src, tgt, text, trans);
 
             long t1 = System.currentTimeMillis();
             TtsEngine.Result audio = null;
@@ -787,6 +873,7 @@ public final class Pipeline {
             long ttsMs = System.currentTimeMillis() - t1;
             long e2e = System.currentTimeMillis() - eouAtMs;
             int samples = audio == null ? 0 : audio.samples.length;
+            if (isCancelled(pttGen, listenGen)) return;
 
             Segment seg = new Segment(id, src, tgt, text, trans, mtMs, ttsMs, e2e, samples, note);
             postSegment(seg);
@@ -821,8 +908,11 @@ public final class Pipeline {
                 // Drop the speaker's echo tail before letting the microphone feed ASR again.
                 echoGuardUntilMs = SystemClock.uptimeMillis() + 400L;
             }
-            // Keep turns half-duplex until every queued segment has been spoken.
-            muteMic = !mtQueue.isEmpty();
+            if (pttGen < 0) {
+                // Keep turns half-duplex until every queued segment has been spoken.
+                muteMic = !mtQueue.isEmpty();
+                turnBusy = !mtQueue.isEmpty();
+            }
         }
     }
 
@@ -834,6 +924,8 @@ public final class Pipeline {
         }
         running = false;
         stopRequested = true;
+        listenTurnGen++;
+        turnBusy = false;
         player.stop();
         ttsPlaying = false;
         muteMic = false;
@@ -1474,6 +1566,8 @@ public final class Pipeline {
         stream.flush();
         String text = recognized[0] == null ? "" : recognized[0].trim();
         String tgt = Langs.other(pairA, pairB, srcLang);
+        Listener lr = listener;
+        if (lr != null && !text.isEmpty()) lr.onRecognized(srcLang, text);
         String trans = "";
         String note = "";
         long mtMs = 0;
@@ -1487,6 +1581,7 @@ public final class Pipeline {
             }
             mtMs = System.currentTimeMillis() - t1;
         }
+        if (lr != null && !text.isEmpty()) lr.onTranslated(srcLang, tgt, text, trans);
         long ttsMs = 0;
         int ttsSamples = 0;
         if (ttsEnabled && !trans.isEmpty()) {
@@ -1500,6 +1595,10 @@ public final class Pipeline {
             }
             ttsMs = System.currentTimeMillis() - t2;
         }
+        if (lr != null && !text.isEmpty()) {
+            lr.onSegment(new Segment(0, srcLang, tgt, text, trans, mtMs, ttsMs, mtMs + ttsMs,
+                    ttsSamples, note));
+        }
         log.append("LocalInterp PTT file test\n");
         log.append("wav=").append(wav.getAbsolutePath()).append('\n');
         log.append("pair=").append(pairA).append("|").append(pairB).append('\n');
@@ -1508,6 +1607,7 @@ public final class Pipeline {
         log.append("trans=").append(trans).append('\n');
         log.append("mtMs=").append(mtMs).append(" ttsMs=").append(ttsMs)
                 .append(" ttsSamples=").append(ttsSamples).append('\n');
+        log.append("events=recognized,translated,segment\n");
         if (!note.isEmpty()) log.append("note=").append(note).append('\n');
         log.append("totalMs=").append(System.currentTimeMillis() - t0).append('\n');
         if (outDir != null) {
