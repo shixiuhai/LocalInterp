@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>本地同传 LocalInterp v0.3.0 · 离线 APK 下载</title>
+<title>本地同传 LocalInterp v0.3.1 · 离线 APK 下载</title>
 <style>
   :root{--bg:#f4f6f8;--surface:#fff;--surface2:#eef1f5;--text:#101828;--muted:#667085;--accent:#0f766e;--accent-soft:#e0f2f0;--border:#e4e7ec;--amber:#b54708}
   *{box-sizing:border-box}
@@ -41,30 +41,30 @@
 <body>
 <div class="wrap">
   <div class="eyebrow">Android · 完全离线 · 9 语种 · 双向同声传译</div>
-  <h1>本地同传 <span style="color:var(--accent)">LocalInterp</span> <span class="pill">v0.3.0</span></h1>
+  <h1>本地同传 <span style="color:var(--accent)">LocalInterp</span> <span class="pill">v0.3.1</span></h1>
   <p class="sub">Silero VAD · TinyASR · OPUS-MT / HPLT（ONNX Runtime）· Piper（sherpa-onnx 1.13.8）。模型全部打进 APK，按语言对按需解压；不联网、不上传音频。</p>
 
   <div class="card download">
     <div>
-      <div class="row"><span class="pill">v0.3.0 · arm64-v8a</span><span class="meta">Android 8.0+ · 1.09 GiB（1,166,000,766 B）</span></div>
+      <div class="row"><span class="pill">v0.3.1 · arm64-v8a</span><span class="meta">Android 8.0+ · 1.09 GiB（1,166,000,766 B）</span></div>
       <div style="margin-top:10px">
-        <a class="btn" href="localinterp-0.3.0-arm64-v8a.apk">下载 arm64 APK</a>
+        <a class="btn" href="localinterp-0.3.1-arm64-v8a.apk">下载 arm64 APK</a>
       </div>
-      <p class="meta" style="margin-top:10px">直链：<code>/localinterp-0.3.0-arm64-v8a.apk</code> · 模拟器测试包：<a href="test/localinterp-0.3.0-x86_64.apk">x86_64</a></p>
+      <p class="meta" style="margin-top:10px">直链：<code>/localinterp-0.3.1-arm64-v8a.apk</code> · 模拟器测试包：<a href="test/localinterp-0.3.1-x86_64.apk">x86_64</a></p>
     </div>
     <div class="meta" style="max-width:360px">
-      SHA-256：<br><code>3b83c8ac5dff564b51459b53e9e0e416828ce00a35ac385028a68726727dbd1a</code><br>
+      SHA-256：<br><code>98d98593f3a26907ff67f12d983d087264c6408f76ccf9edecfe18c6335dfe9f</code><br>
       安装前预留约 2.5 GB（APK 1.1 GiB + 当前语言对解压 320–590 MiB；默认 zh⇄en 373 MiB）；切换语言对只补解压新增模型。
     </div>
   </div>
 
   <div class="card">
-    <h2>v0.3.0 更新</h2>
+    <h2>v0.3.1 更新</h2>
     <ul>
-      <li><b>双向自动检测修复</b>：说 A 自动译 B、说 B 自动译 A，没有先后。短句也送语言识别；当tinylid 低置信、识别文本与语种不符或无文本时，自动用另一语种语言包重放同一段音频再择优。</li>
+      <li><b>双向自动检测修复（v0.3.1 加强）</b>：说 A 自动译 B、说 B 自动译 A，没有先后。短句也送语言识别；低置信、脚本不符或无文本时用另一语种包重放；用<b>词时间覆盖率</b>（正确包覆盖整句 ~0.7–0.95，错误包幻觉 ~0–0.3）仲裁，不再用字符长度，修复“说中文被英文包幻觉 → 译回中文、播报仍是中文”。</li>
       <li><b>面对面对话改为按住说话</b>：上下两块圆角屏（上=对方·可倒置，下=我）；每侧「按住说 X」——按下只激活并录制本侧语言，松开立即识别→翻译→在对侧大字显示并朗读；另一侧按钮不会联动。</li>
       <li><b>样式打磨</b>：圆角卡片分屏、激活侧主色描边/状态点/角标、实心按压按钮、主文字淡入；亮/暗主题与 180° 倒置。同传保留大圆麦克风 + 脉冲环、半双工防自环、AEC 语音打断。</li>
-      <li><b>默认 中文 ⇄ English</b>，9 种语言（含 Oʻzbekcha 乌兹别克语）底部弹层直接可选；<b>测试</b> JVM 27/27、模拟器 e2e 18/18。</li>
+      <li><b>默认 中文 ⇄ English</b>，9 种语言（含 Oʻzbekcha 乌兹别克语）底部弹层直接可选；<b>测试</b> JVM 36/36、模拟器 e2e 20/20。</li>
     </ul>
     <div class="shots">
       <img class="shot" src="docs/screenshots/main_listen.png" alt="同传收听">
@@ -104,7 +104,7 @@
   <div class="card">
     <h2>测试状态与已知限制</h2>
     <ul>
-      <li>Android 13 x86_64 模拟器：JVM 单测 15/15；e2e 14/14（中英、带噪双句、中乌双向、en→ru/ja/de、文本 TTS）；证据见 <code>docs/evidence/</code>。</li>
+      <li>主机 JVM 单测 36/36；Android 13 x86_64 模拟器 e2e 20/20（中英反向/短句/错门控恢复、中乌双向、按住说话两向、en→ru/ja/de、文本 TTS）；证据见 <code>docs/evidence/</code>。</li>
       <li><b>arm64 真机（K40）未实跑</b>；AEC/语音打断/AudioFocus 依赖真实麦克风与扬声器，仅完成编译与回归验证。</li>
       <li>翻译：zh↔en 与 uz↔en 专用模型；其他语言经英语两步中转；乌语短句偶有误译。</li>
       <li>APK 1.1 GiB 较大；运行时只加载当前语言对的 ASR 包 / 音色 / MT 方向。</li>
@@ -112,7 +112,7 @@
   </div>
 
   <div class="footer">
-    <p>LocalInterp 0.3.0 · 项目代码 MIT · 第三方许可与署名见项目 <code>docs/licenses.md</code>。模型：TinyASR（Apache-2.0）、OPUS-MT / HPLT（CC-BY 4.0）、Piper 音色（CC0 / CC-BY 4.0 / Apache-2.0）、espeak-ng-data（GPL-3.0）、sherpa-onnx 1.13.8（Apache-2.0）、ONNX Runtime（MIT）、Silero VAD（MIT）。</p>
+    <p>LocalInterp 0.3.1 · 项目代码 MIT · 第三方许可与署名见项目 <code>docs/licenses.md</code>。模型：TinyASR（Apache-2.0）、OPUS-MT / HPLT（CC-BY 4.0）、Piper 音色（CC0 / CC-BY 4.0 / Apache-2.0）、espeak-ng-data（GPL-3.0）、sherpa-onnx 1.13.8（Apache-2.0）、ONNX Runtime（MIT）、Silero VAD（MIT）。</p>
     <p>本地下载站由 nginx 提供（8096）。项目目录：<code>LocalInterp</code>。</p>
   </div>
 </div>

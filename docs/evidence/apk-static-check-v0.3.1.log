@@ -1,0 +1,15 @@
+== v0.3.1 static check ==
+-- dist/localinterp-0.3.1-arm64-v8a.apk
+zipalign_OK
+Signer #1 certificate DN: CN=LocalInterp, OU=shixiuhai, O=LocalInterp, L=Jinhua, ST=Zhejiang, C=CN
+Signer #1 certificate SHA-256 digest: 9caefa0e0b0276724e84a31d739833f919232a05691498f7025c72d0d5d11da3
+Signer #1 certificate SHA-1 digest: 8a445b30c10416da7f4dc5394f0450297529e220
+98d98593f3a26907ff67f12d983d087264c6408f76ccf9edecfe18c6335dfe9f  dist/localinterp-0.3.1-arm64-v8a.apk
+1166000766 B
+-- dist/test/localinterp-0.3.1-x86_64.apk
+zipalign_OK
+Signer #1 certificate DN: CN=LocalInterp, OU=shixiuhai, O=LocalInterp, L=Jinhua, ST=Zhejiang, C=CN
+Signer #1 certificate SHA-256 digest: 9caefa0e0b0276724e84a31d739833f919232a05691498f7025c72d0d5d11da3
+Signer #1 certificate SHA-1 digest: 8a445b30c10416da7f4dc5394f0450297529e220
+5472d96c32c2e627a83003f68ef718ed57beaf2cefc40ae1ab08136eafdb2a54  dist/test/localinterp-0.3.1-x86_64.apk
+1178215026 B

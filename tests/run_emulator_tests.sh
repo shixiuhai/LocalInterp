@@ -9,7 +9,7 @@ cd "$ROOT"
 ADB="${ADB:-${ANDROID_SDK_ROOT:-$HOME/android-sdk}/platform-tools/adb}"
 SERIAL="${SERIAL:-emulator-5554}"
 DEV=(-s "$SERIAL")
-APK="${APK:-dist/test/localinterp-0.3.0-x86_64.apk}"
+APK="${APK:-dist/test/localinterp-0.3.1-x86_64.apk}"
 EXT=/sdcard/Android/data/com.shixiuhai.localinterp/files
 TMP="$ROOT/build/emulator-test"
 mkdir -p "$TMP"
@@ -26,13 +26,15 @@ say "install $APK"
 "$ADB" "${DEV[@]}" shell mkdir -p "$EXT"
 "$ADB" "${DEV[@]}" shell pm grant com.shixiuhai.localinterp android.permission.RECORD_AUDIO || true
 
-run_file_test() { # name wav pairA pairB expected_substring1 expected_substring2 [expected_substring3]
-  local name="$1" wav="$2" pa="$3" pb="$4" exp1="$5" exp2="$6" exp3="${7:-}"
+run_file_test() { # name wav pairA pairB expected_substring1 expected_substring2 [expected_substring3] [lock]
+  local name="$1" wav="$2" pa="$3" pb="$4" exp1="$5" exp2="$6" exp3="${7:-}" lock="${8:-}"
   "$ADB" "${DEV[@]}" push "tests/fixtures/$wav" "$EXT/test_input.wav" >/dev/null
   "$ADB" "${DEV[@]}" shell rm -f "$EXT/file_test.log" "$EXT/file_test_out.wav"
   "$ADB" "${DEV[@]}" shell am force-stop com.shixiuhai.localinterp
   "$ADB" "${DEV[@]}" logcat -c || true
-  "$ADB" "${DEV[@]}" shell "am start -n com.shixiuhai.localinterp/.MainActivity --es autotest file --es pairA $pa --es pairB $pb --es wav $EXT/test_input.wav" >/dev/null
+  local lockarg=""
+  if [ -n "$lock" ]; then lockarg="--es lock $lock"; fi
+  "$ADB" "${DEV[@]}" shell "am start -n com.shixiuhai.localinterp/.MainActivity --es autotest file --es pairA $pa --es pairB $pb --es wav $EXT/test_input.wav $lockarg" >/dev/null
   local i
   for i in $(seq 1 180); do
     if [ "$("$ADB" "${DEV[@]}" shell "[ -f $EXT/file_test.log ] && echo yes" | tr -d '\r')" = "yes" ]; then break; fi
@@ -104,6 +106,8 @@ run_file_test "mixed_auto_switch" "test_zh_en_mix_16k.wav" "zh" "en" "segments=2
 run_file_test "en_zh_auto_switch" "test_en_zh_mix_16k.wav" "zh" "en" "segments=2" "lang=en->zh" "lang=zh->en"
 run_file_test "short_b_after_a" "test_zh_short_en_16k.wav" "zh" "en" "segments=2" "lang=zh->en" "lang=en->zh"
 run_file_test "noisy_two_turns" "test_zh_noisy_zh_en_16k.wav" "zh" "en" "segments=2" "lang=en->zh"
+run_file_test "wrong_gate_zh_as_en" "test_zh_16k.wav" "zh" "en" "lang=zh->en" "source=今天天气很好，我们出去走走吧。" "" "en"
+run_file_test "wrong_gate_en_as_zh" "test_en_16k.wav" "zh" "en" "lang=en->zh" "source=Hello, how are you today?" "" "zh"
 run_ptt_test "ptt_en_to_zh" "test_en_16k.wav" "zh" "en" "en" "src=en tgt=zh" "trans=你好"
 run_ptt_test "ptt_zh_to_en" "test_zh_16k.wav" "zh" "en" "zh" "src=zh tgt=en" "trans=It's a nice day"
 run_file_test "zh_to_uz" "test_zh_16k.wav" "zh" "uz" "lang=zh->uz" "source=今天天气很好，我们出去走走吧。"

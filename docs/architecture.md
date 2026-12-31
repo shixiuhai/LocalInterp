@@ -1,4 +1,4 @@
-# 架构设计 · LocalInterp v0.3.0
+# 架构设计 · LocalInterp v0.3.1
 
 ## 1. 总览
 
@@ -124,3 +124,14 @@ AudioRecord 16 kHz PCM16 (200 ms 块)
 - `buildTalkPanel` 两块 `roundStroke` 圆角卡片（上=对方 pairB、下=我 pairA）+ 中间提示/翻转栏；每侧 `talkHoldButton` 用 `OnTouchListener`：DOWN→`startPushToTalk(侧语言)`，UP/CANCEL→`finishPushToTalk()`。
 - `onPttState`/本地状态 `talkHoldingSide/talkBusySide` 驱动 `refreshTalkUi()`：仅激活侧卡片描边、圆点、标签与按钮高亮，另一侧 `alpha=0.38` 且 `enabled=false`；彻底消除两侧同时点亮。
 - `onSegment`：按源语言把原文放在说话侧、译文放在对侧，主文字淡入，标题/caption 更新（原文 · X / 译文 · 来自 X）。`FLAG_KEEP_SCREEN_ON` 仅对话页开启。
+
+## 11. v0.3.1：ScriptCheck + 词时间覆盖率仲裁（LangArbiter）
+
+- **v0.3.0 误判链**：语言门控低置信/错误 → 用错语言包；英文包对中文音频会给出短英文幻觉（实测 "Can show that yesterday…" 覆盖率 0.29，而中文包 0.83）；旧兜底在两者脚本都合法时比较字符长度，英文幻觉更长 → 误选 en → 翻译 en→zh → 播报中文；`decide()` 又把 previousLang 写成 en，后续持续误判。
+- **仲裁**：`AsrStream` 记录本句 `lastWordEnd`（所有 commit/partial 词的最大 end 秒）与缓冲音频总时长，覆盖率 = lastWordEnd / duration。`finishAndEmit()` 在 `mismatch || coverage<0.45 || wasUncertain` 时调用 `transcribeFresh(altLang)`（返回文本 + 覆盖率），交给 `LangArbiter.choose(primary, alt)`：
+  1. 一方空文本 → 另一方；双方空 → 无输出；
+  2. 仅一方脚本匹配 → 取匹配方；
+  3. 双方都不匹配 → 覆盖率大者；
+  4. 双方都匹配 → 仅当 alt 覆盖率 ≥ primary + 0.15 时切换，否则保留门控初选。
+- 仲裁后 `gate.setPreviousLang(langOut)` 纠正粘滞的上一句语言；`flush()` 补记 gate 强制音频，避免尾部只有 force 时无缓冲可重放。
+- **测试钩子**：`lock` 参数原本只锁语言不重试，现在同样走仲裁；模拟器新增 wrong_gate_zh_as_en（中文音频强制 en 包）与 wrong_gate_en_as_zh（英文音频强制 zh 包）回归，均纠正回正确方向并输出正确翻译。

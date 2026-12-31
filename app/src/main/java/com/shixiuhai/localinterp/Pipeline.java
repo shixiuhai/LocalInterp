@@ -14,6 +14,7 @@ import com.shixiuhai.localinterp.asr.AsrEngine;
 import com.shixiuhai.localinterp.asr.AsrEvents;
 import com.shixiuhai.localinterp.audio.AudioPlayer;
 import com.shixiuhai.localinterp.audio.WavUtils;
+import com.shixiuhai.localinterp.core.LangArbiter;
 import com.shixiuhai.localinterp.core.LanguageGate;
 import com.shixiuhai.localinterp.core.Langs;
 import com.shixiuhai.localinterp.core.ScriptCheck;
@@ -899,6 +900,7 @@ public final class Pipeline {
         private boolean uncertain;
         private final List<float[]> uttChunks = new ArrayList<>();
         private int uttSamples = 0;
+        private float lastWordEnd = 0f;  // seconds, for word-timing coverage (see LangArbiter)
         private static final int MAX_UTT_SAMPLES = 16000 * 15;
 
         AsrStream(String pairA, String pairB, String locked, Vad activeVad, AsrSink sink) {
@@ -1001,6 +1003,7 @@ public final class Pipeline {
             this.eouAtMs = 0;
             this.finishing = false;
             this.silenceRun = 0;
+            this.lastWordEnd = 0f;
             this.pauseLimitSamples = Langs.ZH.equals(newLang) ? 14400 : 19200;  // 0.9 s / 1.2 s
             sink.onLanguage(newLang);
         }
@@ -1031,6 +1034,7 @@ public final class Pipeline {
             List<AsrEvents.Event> events = AsrEvents.parse(json);
             boolean eou = false;
             for (AsrEvents.Event ev : events) {
+                noteWordEnds(ev.words);
                 if ("commit".equals(ev.type)) {
                     committed.addAll(ev.words);
                     partial = null;
@@ -1053,6 +1057,7 @@ public final class Pipeline {
         private void collectOnly(String json) {
             if (json == null || json.length() < 2) return;
             for (AsrEvents.Event ev : AsrEvents.parse(json)) {
+                noteWordEnds(ev.words);
                 if ("commit".equals(ev.type)) committed.addAll(ev.words);
                 else if ("replace".equals(ev.type)) replaced = ev.text;
                 else if ("partial".equals(ev.type) && partial == null) partial = ev.words;
@@ -1112,6 +1117,14 @@ public final class Pipeline {
             uttChunks.clear();
             uttSamples = 0;
             uncertain = false;
+            lastWordEnd = 0f;
+        }
+
+        private void noteWordEnds(List<AsrEvents.Word> words) {
+            if (words == null) return;
+            for (AsrEvents.Word w : words) {
+                if (w.end > lastWordEnd) lastWordEnd = w.end;
+            }
         }
 
         private void abortSession() {
@@ -1133,7 +1146,10 @@ public final class Pipeline {
             String langOut = lang;
             String text = "";
             boolean wasUncertain = uncertain;
+            float primaryWordEnd = lastWordEnd;
             List<float[]> audioCopy = new ArrayList<>(uttChunks);
+            int totalSamples = 0;
+            for (float[] c : audioCopy) totalSamples += c.length;
             try {
                 try {
                     if (feedLen > 0) {
@@ -1144,6 +1160,7 @@ public final class Pipeline {
                     String fin = asr.finish(session);
                     collectOnly(fin);
                     text = (replaced != null && !replaced.trim().isEmpty() ? replaced : AsrEvents.join(committed)).trim();
+                    if (lastWordEnd > primaryWordEnd) primaryWordEnd = lastWordEnd;
                 } catch (Exception ignored) {
                     text = (replaced != null && !replaced.trim().isEmpty() ? replaced : AsrEvents.join(committed)).trim();
                 }
@@ -1152,49 +1169,64 @@ public final class Pipeline {
                 finishing = false;
             }
 
-            // Bidirectional safety net: if the guessed language produced nothing, text in the wrong
-            // script, or the LID was uncertain, replay the buffered utterance with the other language
-            // pack and keep the plausible result. This is what lets "speak B -> translate to A" work
-            // even when the tiny LID guessed A for a short or accented B sentence.
-            if (!ptt && langOut != null) {
+            // Bidirectional safety net, part 2. The language gate's first guess may be wrong (short
+            // or accented speech, noisy room, or a sticky previous language). A wrong TinyASR pack
+            // does not always stay silent: the English pack on Chinese audio can emit a short
+            // English hallucination that still looks script-valid. So we replay the buffered
+            // utterance with the other pack and let LangArbiter choose by script match + word-timing
+            // coverage (wrong-pack hallucinations stop early; the correct pack tracks the whole
+            // utterance). Never use character length as a tie-breaker: an English hallucination is
+            // longer than the Chinese sentence it came from.
+            if (!ptt && langOut != null && !audioCopy.isEmpty() && totalSamples > 0) {
+                float durationSec = Math.max(0.05f, totalSamples / 16000f);
+                float primaryCoverage = primaryWordEnd / durationSec;
                 String altLang = Langs.other(pairA, pairB, langOut);
                 boolean mismatch = text.isEmpty() || !ScriptCheck.matches(langOut, text);
-                if ((mismatch || wasUncertain) && !audioCopy.isEmpty()) {
-                    String altText = transcribeFresh(audioCopy, altLang);
-                    if (altText != null && !altText.isEmpty()) {
-                        boolean altMatches = ScriptCheck.matches(altLang, altText);
-                        boolean pickAlt = false;
-                        if (text.isEmpty()) {
-                            pickAlt = true;
-                        } else if (mismatch && altMatches) {
-                            pickAlt = true;
-                        } else if (mismatch) {
-                            pickAlt = altText.length() > text.length();
-                        } else if (wasUncertain && altMatches) {
-                            if (!ScriptCheck.matches(langOut, text)) pickAlt = true;
-                            else if (altText.length() >= Math.max(4, (int) (text.length() * 1.2f))) pickAlt = true;
-                        }
-                        if (pickAlt) {
-                            text = altText;
-                            langOut = altLang;
+                boolean lowCoverage = primaryCoverage < 0.45f;
+                if (mismatch || lowCoverage || wasUncertain) {
+                    Fresh alt = transcribeFresh(audioCopy, altLang);
+                    LangArbiter.Candidate p = new LangArbiter.Candidate(langOut, text, primaryCoverage);
+                    LangArbiter.Candidate a = new LangArbiter.Candidate(altLang, alt.text, alt.coverage);
+                    LangArbiter.Decision d = LangArbiter.choose(p, a);
+                    if (d.lang != null && d.text != null && !d.text.isEmpty()) {
+                        if (d.switched) {
+                            text = d.text;
+                            langOut = d.lang;
                         }
                     }
                 }
             }
+            // Keep the gate's "previous language" hint honest so the next short/uncertain utterance
+            // does not keep falling back to a language that was just corrected.
+            if (langOut != null) gate.setPreviousLang(langOut);
             if (langOut != null) sink.onPartial(langOut, "");
             if (!text.isEmpty() && langOut != null) {
                 sink.onSegment(langOut, text, eou);
             }
         }
 
+        /** Fresh-session re-transcription result with word-timing coverage. */
+        private final class Fresh {
+            final String text;
+            final float coverage;
+
+            Fresh(String text, float coverage) {
+                this.text = text;
+                this.coverage = coverage;
+            }
+        }
+
         /** Replays a finished utterance through a fresh session in the alternative language. */
-        private String transcribeFresh(List<float[]> chunks, String freshLang) {
+        private Fresh transcribeFresh(List<float[]> chunks, String freshLang) {
             long s = 0;
             List<AsrEvents.Word> freshCommitted = new ArrayList<>();
             String[] freshReplaced = {null};
+            float[] wordEnd = {0f};
+            int totalSamples = 0;
+            for (float[] c : chunks) totalSamples += c.length;
             try {
                 s = asr.newSession(freshLang);
-                if (s == 0) return "";
+                if (s == 0) return new Fresh("", 0f);
                 int cs = Langs.ZH.equals(freshLang) ? 10240 : 5120;
                 float[] buffer = new float[32768];
                 int len = 0;
@@ -1206,29 +1238,37 @@ public final class Pipeline {
                         len += n;
                         off += n;
                         while (len >= cs) {
-                            collectFresh(asr.push(s, buffer, cs), freshCommitted, freshReplaced);
+                            collectFresh(asr.push(s, buffer, cs), freshCommitted, freshReplaced, wordEnd);
                             if (len > cs) System.arraycopy(buffer, cs, buffer, 0, len - cs);
                             len -= cs;
                         }
                     }
                 }
                 if (len > 0) {
-                    collectFresh(asr.push(s, buffer, len), freshCommitted, freshReplaced);
+                    collectFresh(asr.push(s, buffer, len), freshCommitted, freshReplaced, wordEnd);
                 }
-                collectFresh(asr.finish(s), freshCommitted, freshReplaced);
+                collectFresh(asr.finish(s), freshCommitted, freshReplaced, wordEnd);
                 String out = freshReplaced[0] != null && !freshReplaced[0].trim().isEmpty()
                         ? freshReplaced[0] : AsrEvents.join(freshCommitted);
-                return out == null ? "" : out.trim();
+                float cov = totalSamples > 0
+                        ? Math.min(1f, wordEnd[0] / (totalSamples / 16000f)) : 0f;
+                return new Fresh(out == null ? "" : out.trim(), cov);
             } catch (Exception e) {
-                return "";
+                return new Fresh("", 0f);
             } finally {
                 if (s != 0) asr.freeSession(s);
             }
         }
 
-        private void collectFresh(String json, List<AsrEvents.Word> committedOut, String[] replacedOut) {
+        private void collectFresh(String json, List<AsrEvents.Word> committedOut, String[] replacedOut,
+                                  float[] wordEnd) {
             if (json == null || json.length() < 2) return;
             for (AsrEvents.Event ev : AsrEvents.parse(json)) {
+                if (ev.words != null) {
+                    for (AsrEvents.Word w : ev.words) {
+                        if (w.end > wordEnd[0]) wordEnd[0] = w.end;
+                    }
+                }
                 if ("commit".equals(ev.type)) committedOut.addAll(ev.words);
                 else if ("replace".equals(ev.type)) replacedOut[0] = ev.text;
             }
@@ -1243,6 +1283,7 @@ public final class Pipeline {
                     String decided = decodeLid(d.lang);
                     if (decided == null) decided = pairA;
                     start(decided);
+                    recordAudio(d.audio, d.audio.length);
                     feedSamples(d.audio, d.audio.length);
                     if (session != 0) finishAndEmit();
                 }

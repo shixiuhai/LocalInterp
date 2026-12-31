@@ -15,8 +15,10 @@ mkdir -p "$OUT"
   app/src/main/java/com/shixiuhai/localinterp/core/LanguageGate.java \
   app/src/main/java/com/shixiuhai/localinterp/core/Langs.java \
   app/src/main/java/com/shixiuhai/localinterp/core/ScriptCheck.java \
+  app/src/main/java/com/shixiuhai/localinterp/core/LangArbiter.java \
   app/src/main/java/com/shixiuhai/localinterp/mt/Tokenizer.java \
-  tests/java/LanguageGateTest.java tests/java/ScriptCheckTest.java tests/java/TokenizerTest.java
+  tests/java/LanguageGateTest.java tests/java/ScriptCheckTest.java tests/java/LangArbiterTest.java tests/java/TokenizerTest.java
 "$JDK/bin/java" -cp "$OUT" LanguageGateTest
 "$JDK/bin/java" -cp "$OUT" ScriptCheckTest
+"$JDK/bin/java" -cp "$OUT" LangArbiterTest
 "$JDK/bin/java" -cp "$OUT" TokenizerTest "$ROOT/models/opus"

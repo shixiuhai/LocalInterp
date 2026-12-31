@@ -1,4 +1,4 @@
-# 本地同传 · LocalInterp v0.3.0
+# 本地同传 · LocalInterp v0.3.1
 
 **手机端完全离线的语音同声传译**：Silero VAD 人声检测 → 语言等待窗（tinylid）→ TinyASR 流式识别 → 机器翻译（OPUS-MT / HPLT int8，ONNX Runtime）→ Piper VITS int8 语音合成（sherpa-onnx）。模型全部打进 APK，不联网、不上传音频。
 
@@ -28,10 +28,10 @@
 - GitHub 仓库：**<https://github.com/shixiuhai/LocalInterp>**（源码/文档/Release；模型与 APK 不入库）
 - 局域网下载站（内网）：见发布说明；下载页与直链由 nginx 提供（`dist/`）。
 
-- arm64：`1,166,000,766 B`（约 1.09 GiB），SHA-256 `3b83c8ac5dff564b51459b53e9e0e416828ce00a35ac385028a68726727dbd1a`
-- x86_64：`1,178,215,026 B`，SHA-256 `68dcb5418ecdcfea86f003d67b6cb07b8e53741dfd372ce043f97f028ac59f17`
+- arm64：`1,166,000,766 B`（约 1.09 GiB），SHA-256 `98d98593f3a26907ff67f12d983d087264c6408f76ccf9edecfe18c6335dfe9f`
+- x86_64：`1,178,215,026 B`，SHA-256 `5472d96c32c2e627a83003f68ef718ed57beaf2cefc40ae1ab08136eafdb2a54`
 - 要求：Android 8.0（API 26）及以上、arm64-v8a；安装前预留约 **2.5 GB**（APK 约 1.1 GiB + 首次解压 320–590 MiB）；切换语言对只补解压新模型。
-- 测试状态：Android 13 x86_64 模拟器 e2e **18/18** 通过、JVM 单测 **27/27**；**Redmi K40 真机尚未连上 adb，真机麦克风/扬声器/语音打断待复测**（见 [docs/testing.md](docs/testing.md)）。
+- 测试状态：Android 13 x86_64 模拟器 e2e **20/20** 通过、JVM 单测 **36/36**；**Redmi K40 真机尚未连上 adb，真机麦克风/扬声器/语音打断待复测**（见 [docs/testing.md](docs/testing.md)）。
 
 ## 2. 使用说明
 
@@ -54,7 +54,7 @@
 | **AudioFocus** | 播报请求 `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`；被电话/其他音频抢焦点立即停止；播完释放 |
 | **前台服务** | microphone + mediaPlayback 类型；通知「停止」动作一键结束并释放麦克风 |
 | **会话恢复** | 无文本 3.5 s 自动放弃会话并重听；所有结束/异常路径 `try/finally` 复位；半双工 `muteMic` 必复位；AudioPlayer 每播放独立取消令牌 + `onDone` 必回调 |
-| **双向语言检测** | 全局 pair {A,B} 候选：tinylid ≥0.30 判定，或 ≥0.05 且 ≥ 另一候选 1.33 倍弱判定；短句（150–450 ms）也送 LID（不再直接沿用上一句）；停顿/超时低置信回退上一句。**外加 ASR 校验**：识别结果与语种脚本不符、无文本或 LID 低置信时，用另一语种语言包重放同一段音频，按脚本匹配/长度择优——避免 B 语言被误判成 A 后整句丢失 |
+| **双向语言检测** | 全局 pair {A,B} 候选：tinylid ≥0.30 判定，或 ≥0.05 且 ≥ 另一候选 1.33 倍弱判定；短句（150–450 ms）也送 LID；停顿/超时低置信回退上一句。**外加双语言包仲裁（LangArbiter）**：无文本、脚本不符、词时间覆盖率 <0.45 或 LID 低置信时，用另一语种包重放同一段音频；先比识别文字的语种脚本，双方都像本语言时比**词时间覆盖率**（正确语言包会覆盖整句 ~0.7–0.95，错误语言包的幻觉只覆盖 ~0–0.3，且绝不用字符长度——英文幻觉比中文原句更长，会把中文误判成英文）；判定后回写 gate 的上一句语言，避免错误语言一直沿用 |
 | **按住说话（PTT）** | 对话页每侧固定语言录音；按下只启动本侧，松开才进入识别/翻译/合成；Silero VAD 自动裁掉首尾静音；与半双工播报互斥（按下会立即停止上一段播报）；最长 30 s，说完自动复位 |
 | **模型按需** | manifest v2 按 group 只解压当前 pair；运行时 `retain` 释放不用的 ASR 包/音色/MT 方向 |
 
@@ -63,6 +63,7 @@
 - v0.2.0：9 语种全链路、全局语言对、双向自动、Silero VAD + 会话回收 + AudioPlayer/muteMic 修复、多语种/9 音色（sherpa-onnx 1.13.8 + espeak-ng-data）、HPLT uz↔en ONNX、布局第一版。
 - v0.2.1：默认语言对改为 **中文 ⇄ English**（乌兹别克语可选）；布局按调研重构；新增 AudioFocus + 通知栏停止。
 - v0.2.2：修复播放自环（半双工 + 400 ms 尾音守卫 + 打断不回放 + AEC 要求）；第二轮交互自然化（大圆形麦克风 + 脉冲环、对话页两侧麦克风即开始/停止并去掉重复控制、底部导航图标与文字对齐）；全部测试复跑通过。
+- v0.3.1：修复 v0.3.0 引入的语言误判——中文被英文语言包幻觉成英文→翻译回中文（听到的目标语音还是中文）。改用脚本 + 词时间覆盖率仲裁，错误门控可在两种方向自动纠正；新增强制错门控测试与 LangArbiter 单测。
 - v0.3.0：**双向自动检测修复**（短句 LID + 低置信/脚本不符时用另一语种重新识别，说 A→B、说 B→A 不再依赖手动切换）；**对话页改为按住说话**（松开即翻译并朗读，按下只激活本侧，修复“一侧按钮点亮另一侧”）；对话页圆角分屏卡片 + 激活高亮 + 亮/暗重绘；测试扩到 JVM 27、模拟器 e2e 18。
 
 ## 5. 技术栈（全部离线）
@@ -76,7 +77,7 @@
 | 语音合成 | **Piper VITS int8** × 9 语种 + **espeak-ng-data**；sherpa-onnx **1.13.8** | 17.8 MiB / 音色 + 19 MiB | 各音色 CC0 / CC-BY 4.0 / Apache-2.0；espeak-ng-data GPL-3.0 |
 | 运行时 | ONNX Runtime Android 1.32.0（Java API）；sherpa-onnx 1.13.8 | — | MIT / Apache-2.0 |
 
-**链路**：`AudioRecord 16 kHz (+AEC) → Silero VAD → LanguageGate → TinyASR（+ 另一语种脚本校验重试）→ MT（直译或经英语中转）→ Piper TTS → AudioTrack（AudioFocus；播报中 VAD 打断）`；对话页为 `按住录音（固定侧语言）→ 松开 → TinyASR → MT → Piper → 另一侧显示+朗读`。
+**链路**：`AudioRecord 16 kHz (+AEC) → Silero VAD → LanguageGate → TinyASR（+ 另一语种脚本/覆盖率仲裁）→ MT（直译或经英语中转）→ Piper TTS → AudioTrack（AudioFocus；播报中 VAD 打断）`；对话页为 `按住录音（固定侧语言）→ 松开 → TinyASR → MT → Piper → 另一侧显示+朗读`。
 **明确没有用**：llama.cpp、GGUF、edge-tts、NLLB、Google 服务、GPU/NPU。
 
 ## 6. 目录结构
@@ -107,10 +108,10 @@ bash scripts/fetch_third_party.sh                 # ORT AAR + sherpa 1.13.8（Ti
 # 模型：按 docs/models.md 准备 models/（TinyASR 包、OPUS-MT/HPLT ONNX、Piper 音色）
 python3 scripts/prepare_assets.py
 bash scripts/build_native.sh                      # 可选；重编 libtinyasr_jni.so（Rust + NDK）
-bash scripts/build_apk.sh x86_64                  # dist/localinterp-0.3.0-x86_64.apk
-bash scripts/build_apk.sh arm64-v8a               # dist/localinterp-0.3.0-arm64-v8a.apk
-bash tests/run_unit_tests.sh                      # 27 项 JVM 单测
-bash tests/run_emulator_tests.sh                  # 模拟器 e2e（18 项）
+bash scripts/build_apk.sh x86_64                  # dist/localinterp-0.3.1-x86_64.apk
+bash scripts/build_apk.sh arm64-v8a               # dist/localinterp-0.3.1-arm64-v8a.apk
+bash tests/run_unit_tests.sh                      # 36 项 JVM 单测
+bash tests/run_emulator_tests.sh                  # 模拟器 e2e（20 项）
 ```
 
 详见 [docs/build.md](docs/build.md)、[docs/testing.md](docs/testing.md)、[docs/models.md](docs/models.md)、[docs/ui-redesign.md](docs/ui-redesign.md)。
