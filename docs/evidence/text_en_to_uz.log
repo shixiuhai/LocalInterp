@@ -1,0 +1,7 @@
+LocalInterp text test
+pair=en|uz
+input=Where is the train station?
+src=en tgt=uz
+output=Temir yo'l qayerda?
+mtMs=1261 ttsMs=4411 ttsSamples=30183 sampleRate=22050
+ttsOut=/storage/emulated/0/Android/data/com.shixiuhai.localinterp/files/text_test_out.wav

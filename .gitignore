@@ -1,0 +1,16 @@
+# build outputs and downloaded models / binaries (fetch with scripts/fetch_third_party.sh + docs/models.md)
+build/
+models/
+third_party/*.aar
+third_party/*.jar
+third_party/sherpa-onnx-jni-*.so
+third_party/tinyasr_src/target/
+deploy/*.keystore
+dist/*.apk
+dist/*.idsig
+dist/old-*/
+dist/test/
+.idea/
+*.iml
+__pycache__/
+*.pyc

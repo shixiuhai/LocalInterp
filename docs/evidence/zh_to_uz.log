@@ -1,0 +1,15 @@
+LocalInterp file test
+wav=/sdcard/Android/data/com.shixiuhai.localinterp/files/test_input.wav
+pair=zh|uz
+audioSec=2.99
+modelLoadMs=58
+locked=auto
+segments=1
+--- segment 0
+lang=zh->uz
+source=今天天气很好，我们出去走走吧。
+translation=Yaxshi kun, keling, bir yurish.
+mtMs=2779 ttsMs=3797 e2eAfterEouMs=7284
+ttsOut=/storage/emulated/0/Android/data/com.shixiuhai.localinterp/files/file_test_out.wav
+ttsOutSec=1.64
+totalMs=9298

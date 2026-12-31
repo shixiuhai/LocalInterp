@@ -1,0 +1,15 @@
+LocalInterp file test
+wav=/sdcard/Android/data/com.shixiuhai.localinterp/files/test_input.wav
+pair=zh|uz
+audioSec=1.31
+modelLoadMs=47
+locked=auto
+segments=1
+--- segment 0
+lang=uz->zh
+source=Salom, qalaysiz?
+translation=嘿,你要留下来?
+mtMs=2291 ttsMs=5506 e2eAfterEouMs=8074
+ttsOut=/storage/emulated/0/Android/data/com.shixiuhai.localinterp/files/file_test_out.wav
+ttsOutSec=1.68
+totalMs=9381

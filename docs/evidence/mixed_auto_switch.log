@@ -1,0 +1,20 @@
+LocalInterp file test
+wav=/sdcard/Android/data/com.shixiuhai.localinterp/files/test_input.wav
+pair=zh|en
+audioSec=8.23
+modelLoadMs=120
+locked=auto
+segments=2
+--- segment 0
+lang=zh->en
+source=今天天气很好，我们出去走走吧。
+translation=It's a nice day. Let's go for a walk.
+mtMs=1896 ttsMs=4347 e2eAfterEouMs=6994
+--- segment 1
+lang=en->zh
+source=Hello, how are you today?
+translation=你好,你今天好吗?
+mtMs=1088 ttsMs=4131 e2eAfterEouMs=5425
+ttsOut=/storage/emulated/0/Android/data/com.shixiuhai.localinterp/files/file_test_out.wav
+ttsOutSec=1.69
+totalMs=17868

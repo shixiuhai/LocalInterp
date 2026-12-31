@@ -1,0 +1,18 @@
+== arm64-v8a ==
+zipalign_OK
+Signer #1 certificate DN: CN=LocalInterp, OU=shixiuhai, O=LocalInterp, L=Jinhua, ST=Zhejiang, C=CN
+Signer #1 certificate SHA-256 digest: 9caefa0e0b0276724e84a31d739833f919232a05691498f7025c72d0d5d11da3
+ 36307784  2026-12-31 21:16   lib/arm64-v8a/libonnxruntime.so
+ 24169352  2026-12-31 21:16   lib/arm64-v8a/libsherpa-onnx-jni.so
+   122192  2026-12-31 21:16   lib/arm64-v8a/libonnxruntime4j_jni.so
+  1932384  2026-12-31 21:16   lib/arm64-v8a/libtinyasr_jni.so
+   110801  2026-12-31 21:13   assets/models/manifest.json
+== x86_64 ==
+zipalign_OK
+Signer #1 certificate DN: CN=LocalInterp, OU=shixiuhai, O=LocalInterp, L=Jinhua, ST=Zhejiang, C=CN
+Signer #1 certificate SHA-256 digest: 9caefa0e0b0276724e84a31d739833f919232a05691498f7025c72d0d5d11da3
+ 44970184  2026-12-31 21:16   lib/x86_64/libonnxruntime.so
+ 27359872  2026-12-31 21:16   lib/x86_64/libsherpa-onnx-jni.so
+   109432  2026-12-31 21:16   lib/x86_64/libonnxruntime4j_jni.so
+  2334080  2026-12-31 21:16   lib/x86_64/libtinyasr_jni.so
+   110801  2026-12-31 21:13   assets/models/manifest.json

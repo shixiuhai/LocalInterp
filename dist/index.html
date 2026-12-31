@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>本地同传 LocalInterp v0.2.1 · 离线 APK 下载</title>
+<style>
+  :root{--bg:#f4f6f8;--surface:#fff;--surface2:#eef1f5;--text:#101828;--muted:#667085;--accent:#0f766e;--accent-soft:#e0f2f0;--border:#e4e7ec;--amber:#b54708}
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif;line-height:1.65}
+  a{color:var(--accent)}
+  .wrap{max-width:900px;margin:0 auto;padding:28px 20px 64px}
+  .eyebrow{font-size:13px;color:var(--muted);letter-spacing:.06em;text-transform:uppercase}
+  h1{font-size:34px;line-height:1.2;margin:8px 0 6px;font-weight:700}
+  h2{font-size:20px;margin:0 0 12px;font-weight:600}
+  p{margin:8px 0}
+  .sub{color:var(--muted);font-size:15px}
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:22px;padding:22px;margin:18px 0}
+  .download{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between}
+  .btn{display:inline-block;background:var(--accent);color:#fff;font-weight:700;text-decoration:none;padding:14px 24px;border-radius:999px;font-size:17px}
+  .meta{font-size:13px;color:var(--muted)}
+  code{background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:2px 7px;font-size:12.5px;word-break:break-all;color:#0f766e}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+  .tile{background:var(--surface2);border-radius:16px;padding:14px}
+  .tile b{display:block;font-size:15px;margin-bottom:4px}
+  .tile span{color:var(--muted);font-size:13px}
+  table{width:100%;border-collapse:collapse;font-size:13.5px}
+  th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--border);vertical-align:top}
+  th{color:var(--muted);font-weight:600}
+  td.num{text-align:right;white-space:nowrap}
+  ol,ul{padding-left:20px;margin:8px 0}
+  li{margin:5px 0}
+  .pill{display:inline-block;border:1px solid var(--border);background:var(--surface2);color:var(--accent);border-radius:999px;padding:3px 11px;font-size:12px;font-weight:600}
+  .warn{border-left:3px solid var(--amber);padding:10px 12px;background:#fffaeb;border-radius:10px;color:#93370d;font-size:13.5px}
+  .shots{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-top:12px}
+  .shot{width:100%;border-radius:18px;border:1px solid var(--border);display:block}
+  .footer{color:var(--muted);font-size:12.5px;margin-top:28px}
+  .row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="eyebrow">Android · 完全离线 · 9 语种 · 双向同声传译</div>
+  <h1>本地同传 <span style="color:var(--accent)">LocalInterp</span> <span class="pill">v0.2.1</span></h1>
+  <p class="sub">Silero VAD · TinyASR · OPUS-MT / HPLT（ONNX Runtime）· Piper（sherpa-onnx 1.13.8）。模型全部打进 APK，按语言对按需解压；不联网、不上传音频。</p>
+
+  <div class="card download">
+    <div>
+      <div class="row"><span class="pill">v0.2.1 · arm64-v8a</span><span class="meta">Android 8.0+ · 1.09 GiB（1,165,984,382 B）</span></div>
+      <div style="margin-top:10px">
+        <a class="btn" href="localinterp-0.2.1-arm64-v8a.apk">下载 arm64 APK</a>
+      </div>
+      <p class="meta" style="margin-top:10px">直链：<code>/localinterp-0.2.1-arm64-v8a.apk</code> · 模拟器测试包：<a href="test/localinterp-0.2.1-x86_64.apk">x86_64</a></p>
+    </div>
+    <div class="meta" style="max-width:360px">
+      SHA-256：<br><code>e5bb9bea3faa30b37b5ea3b7ee71baba45656e6f7949ae9cf01417882f16bd73</code><br>
+      安装前预留约 2.5 GB（APK 1.1 GiB + 当前语言对解压 320–590 MiB；默认 zh⇄en 373 MiB）；切换语言对只补解压新增模型。
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>v0.2.1 更新</h2>
+    <ul>
+      <li><b>默认语言对改为 中文 ⇄ English</b>；<b>Oʻzbekcha 乌兹别克语</b>、Русский、Українська、日本語、Español、Français、Deutsch 共 9 种语言在底部语言弹层直接可选。</li>
+      <li><b>布局重构</b>（调研小米 AI 翻译 / Apple 翻译 / Google 翻译 / 讯飞）：底部导航（同传/对话/文本）、顶部语言对胶囊、同传聊天气泡 + 空状态、面对面对话上下分屏 + 上半屏 180° 倒置、文本翻译大输入卡、Bottom Sheet 选语言/设置、vector 图标 + Ripple 触感、跟随系统亮/暗主题。</li>
+      <li><b>生产级标准能力</b>：Silero VAD 人声检测；<b>播报中语音打断</b>（AEC 回声消除 + 双阈值 VAD，默认开，可在设置关）；AudioFocus 与其他音频互让；前台服务通知「停止」。</li>
+      <li><b>双向自动互译</b>：说 A 合成 B，对方说 B 自动识别并合成 A；同传/对话均自动，可选锁定 A/B。</li>
+    </ul>
+    <div class="shots">
+      <img class="shot" src="screenshot.png" alt="同传收听">
+      <img class="shot" src="docs/screenshots/main_talk.png" alt="面对面对话">
+      <img class="shot" src="docs/screenshots/main_read.png" alt="文本翻译">
+    </div>
+    <p class="meta" style="margin-top:8px">完整截图与 UI 调研见仓库 <code>docs/ui-redesign.md</code>、<code>docs/screenshots/</code>。</p>
+  </div>
+
+  <div class="card">
+    <h2>使用</h2>
+    <ol>
+      <li>安装 APK；首次打开显示“正在准备离线模型”，解压当前语言对（默认 zh⇄en 约 373 MiB，30–90 秒）。</li>
+      <li>点顶部语言胶囊换语言（默认 中文 ⇄ English，含 Oʻzbekcha 等 9 种）；点 ⇄ 交换。</li>
+      <li>底部导航：同传（开始同传，播报中可直接开口打断）、对话（上下双卡 / 倒置 / 两侧「说 X」）、文本（翻译并朗读）。</li>
+      <li>右上角设置：语言 A/B、语音播报、语音打断播报（VAD）、调试 WAV、关于。</li>
+      <li>验证离线：开飞行模式后仍可识别 → 翻译 → 语音播报。</li>
+    </ol>
+    <p class="warn">APK 体积较大（9 语种全内置）；仅按语言对解压所需模型。Redmi K40 真机麦克风/扬声器/语音打断尚未复测（adb 不可达），请安装后反馈底噪、回声与打断表现。</p>
+  </div>
+
+  <div class="card">
+    <h2>内置模型（413 个文件，解压后 1087 MiB）</h2>
+    <table>
+      <tr><th>环节</th><th>模型 / 运行时</th><th class="num">体积</th><th>许可</th></tr>
+      <tr><td>VAD / LID</td><td>Silero VAD + tinylid（79 语）+ tinypar</td><td class="num">~7 MiB</td><td>MIT / Apache-2.0</td></tr>
+      <tr><td>识别</td><td>TinyASR 6 语言包：zh, en-ru-uk, uz, ja, en-es-it-pt, fr-de</td><td class="num">232 MiB</td><td>Apache-2.0（YODAS CC BY 3.0）</td></tr>
+      <tr><td>翻译</td><td>OPUS-MT zh↔en + mul-en/en-mul（120 语）+ HPLT uz↔en（int8 ONNX，lm_head 去重）</td><td class="num">659 MiB</td><td>CC-BY 4.0</td></tr>
+      <tr><td>合成</td><td>Piper VITS int8 × 9 语种 + espeak-ng-data，sherpa-onnx 1.13.8</td><td class="num">~200 MiB</td><td>各音色 CC0 / CC-BY 4.0 / Apache-2.0；espeak-ng-data GPL-3.0</td></tr>
+    </table>
+    <p class="meta" style="margin-top:10px">未使用 llama.cpp / GGUF / edge-tts / NLLB / GPU / NPU / Google 服务。APK 不申请 INTERNET 权限。</p>
+  </div>
+
+  <div class="card">
+    <h2>测试状态与已知限制</h2>
+    <ul>
+      <li>Android 13 x86_64 模拟器：JVM 单测 15/15；e2e 14/14（中英、带噪双句、中乌双向、en→ru/ja/de、文本 TTS）；证据见 <code>docs/evidence/</code>。</li>
+      <li><b>arm64 真机（K40）未实跑</b>；AEC/语音打断/AudioFocus 依赖真实麦克风与扬声器，仅完成编译与回归验证。</li>
+      <li>翻译：zh↔en 与 uz↔en 专用模型；其他语言经英语两步中转；乌语短句偶有误译。</li>
+      <li>APK 1.1 GiB 较大；运行时只加载当前语言对的 ASR 包 / 音色 / MT 方向。</li>
+    </ul>
+  </div>
+
+  <div class="footer">
+    <p>LocalInterp 0.2.1 · 项目代码 MIT · 第三方许可与署名见项目 <code>docs/licenses.md</code>。模型：TinyASR（Apache-2.0）、OPUS-MT / HPLT（CC-BY 4.0）、Piper 音色（CC0 / CC-BY 4.0 / Apache-2.0）、espeak-ng-data（GPL-3.0）、sherpa-onnx 1.13.8（Apache-2.0）、ONNX Runtime（MIT）、Silero VAD（MIT）。</p>
+    <p>本地下载站由 nginx 提供（8096）。项目目录：<code>LocalInterp</code>。</p>
+  </div>
+</div>
+</body>
+</html>

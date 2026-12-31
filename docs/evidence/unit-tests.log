@@ -1,0 +1,20 @@
+PASS wait before 1s
+PASS decide after 1s
+PASS audio returned >=1s
+PASS previous updated
+PASS low conf waits
+PASS pause fallback prev en
+PASS short waits
+PASS short pause fallback default zh
+PASS silence dropped
+PASS force decides
+SUMMARY pass=10 fail=0
+load ms=437 vocab en-zh=65001 zh-en=65001
+PASS en-zh prefix token id
+PASS en-zh encode
+PASS en-zh decode zh
+zh-en ids=[5349, 2, 965, 3186, 20842, 2936, 4188, 1356, 23, 0]
+PASS zh-en has eos
+zh-en decode sample=所作的、22 Security的 including讨论会 for. and
+PASS en-zh long len<=128
+SUMMARY pass=5 fail=0

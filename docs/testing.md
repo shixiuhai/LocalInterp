@@ -1,0 +1,56 @@
+# 测试记录 · LocalInterp v0.2.1
+
+环境：Android 13 x86_64 redroid 模拟器（`emulator-5554`，无真实麦克风/音频设备）；JVM 单测在 开发主机。证据见 `docs/evidence/`。
+
+## 1. 主机 JVM 单测（15/15 通过）
+
+`bash tests/run_unit_tests.sh`：
+- `LanguageGateTest`（10 项）：等待窗时长、LID 判定、低置信度停顿回退、短句回退、长静音丢弃、强制 flush、候选二选一等逻辑（`docs/evidence/unit-tests-v0.2.1.log`）。
+- `TokenizerTest`（5 项）：OPUS-MT en-zh / zh-en 词表、`>>cmn_Hans<<` id=5、Viterbi 编码、解码、128 token 截断。
+- host 另用 `TokCheck` 校验 `uz-en` / `en-uz` / `mul-en` / `en-mul` 词表：vocab 64001/64172/64110、pad 64000/64171/64109、`>>uzb_Latn<<` id=908，编码与 Python `tokenizers`/SentencePiece 一致。
+- 主机 `build/host/asr_cli` 校验 6 个 TinyASR 包语言代码：zh(zh-Hans/zh-Hant)、en-ru-uk(en/ru/uk)、uz(en/uz-Latn/uz-Latin-Russian/uz-Cyrl)、ja(ja/ja-Hira/ja-Kana)、en-es-it-pt(en/es/it/pt)、fr-de(fr/de)；tinylid 79 语种含 `uz`/`ja`/`uk` 等。
+- 主机 Python sherpa-onnx 1.13.8 + espeak-ng-data 回环测试 9 语种 Piper 音色：合成 → 16 kHz → TinyASR 识别 + tinylid；uz/ru/uk/es/fr/de 全部正确（LID 0.73–0.94），ja 短句正确（长句语气停顿偏多），zh/en 用 lexicon 正常。
+
+## 2. 模拟器端到端（14/14 通过）
+
+`bash tests/run_emulator_tests.sh`（APK `dist/test/localinterp-0.2.1-x86_64.apk`；脚本自动 `install -r`，按需解压语言对模型）。日志：`docs/evidence/emulator-test-run-v0.2.1.log`。
+
+| 用例 | 输入 | 语言对 | 断言结果 |
+|---|---|---|---|
+| zh_to_en | test_zh_16k.wav | zh/en | lang=zh->en，原文正确，TTS WAV |
+| en_to_zh | test_en_16k.wav | zh/en | lang=en->zh，原文正确 |
+| mixed_auto_switch | test_zh_en_mix_16k.wav | zh/en | **segments=2**（中→英、英→中） |
+| noisy_two_turns | test_zh_noisy_zh_en_16k.wav（底噪 RMS 0.025，1.5 s 间隔） | zh/en | **segments=2**（Silero VAD 下两句都切出） |
+| zh_to_uz | test_zh_16k.wav | zh/uz | lang=zh->uz，译文经 zh-en+en-uz |
+| uz_to_zh | test_uz_16k.wav（Piper 合成乌语） | zh/uz | lang=uz->zh，原文 "Salom, qalaysiz?" |
+| text_en_to_zh | Where is the nearest hospital? | zh/en | 最近的医院 |
+| text_zh_to_en | 请问最近的地铁站在哪里？ | zh/en | subway station |
+| text_zh_to_uz | 今天天气很好，我们出去走走吧。 | zh/uz | Yaxshi kun…（经英语中转） |
+| text_en_to_uz | Where is the train station? | en/uz | Temir yo'l（HPLT en→uz） |
+| text_uz_to_zh | Salom, qalaysiz? | zh/uz | src=uz tgt=zh（HPLT uz→en + zh-en） |
+| text_en_to_ru | Hello, how are you today? | en/ru | как ты（mul，ru_RU-denis 音色） |
+| text_en_to_ja | Hello, how are you today? | en/ja | 今日は（mul，ja_JP-kokoro） |
+| text_en_to_de | Where is the train station? | en/de | Bahnhof（mul，de_DE-kerstin） |
+
+补充手工验证（同一 x86_64 包）：
+- `text_tts`（英文仅朗读）：27556 样本 / 22.05 kHz（修复 1.13.8 下 lexicon 只出 4096 样本的问题）。
+- `zh/en/ru` TTS 音频长度正常（19k–47k 样本）；pair 切换触发按需解压（如 en/ja 只补 asr:ja + tts:ja）。
+- 语言选择 Bottom Sheet 列出 9 种语言，含 Oʻzbekcha；默认全局语言对 中文 ⇄ English（乌兹别克语可选）；亮/暗主题截图见 `docs/screenshots/`。
+- v0.2.1 布局重构与标准能力：见 `docs/ui-redesign.md`；模拟器无音频设备，语音打断/AEC/AudioFocus 仅编译与回归通过，真机待测。
+- 稳定性：`zipalign -c -P 16`、apksigner v1/v2/v3 校验通过；arm64/x86_64 静态检查见 `docs/evidence/apk-static-check-v0.2.1.log`。
+- v0.2.1 UI：亮/暗主题、底部导航、语言/设置 Bottom Sheet、对话上半屏倒置、同传气泡均由模拟器截图验证（`docs/screenshots/`）；默认语言对 中文 ⇄ English。
+
+## 3. 复现的旧版问题（v0.1 → v0.2 修复验证）
+
+1. **固定 RMS 阈值**：带噪双句 WAV（底噪 RMS 0.025 > 0.010）在 v0.1 算法下静音永不成立；v0.2 用 Silero VAD 后 `noisy_two_turns` 通过（2 段）。
+2. **无文本会话卡死**：`AsrStream` 3.5 s 无文本 `abortSession()` + `try/finally` 复位；模拟器未再出现后续语音丢失。
+3. **半双工 muteMic/AudioPlayer**：`try/finally` + 每次播放独立取消令牌 + `onDone` 必回调；`zh_to_en`、`mixed_auto_switch` 连续两段播报后仍正常。
+4. **双向自动检测**：zh/uz 双向（zh_to_uz 与 uz_to_zh）、zh/en 混合双向均通过；同传模式固定 `auto`。
+
+## 4. 未覆盖 / 待真机
+
+- **Redmi K40 真机**：adb 无线调试未开启，无法安装复测；真机麦克风底噪、扬声器回声、长时间运行、锁屏/后台保活待验证。
+- VAD 阈值（0.5）、等待窗时长（1 s）、切句静音（0.9/1.2 s）基于模拟器 WAV 与合成音；真机可微调。
+- 4 GB 内存机型的实际峰值 RSS 未测（按语言对懒加载与 retain 设计，zh↔uz 预计 0.6–0.8 GB）。
+- 英语/其他语种长句翻译质量、乌兹别克语短句误译（模型能力所限）未做基准评测。
+- TTS 9 语种主观听感仅通过 ASR 回环与波形能量验证，未做人工听测。

@@ -1,0 +1,7 @@
+LocalInterp text test
+pair=zh|uz
+input=今天天气很好，我们出去走走吧。
+src=zh tgt=uz
+output=Yaxshi kun, keling, bir yurish.
+mtMs=3448 ttsMs=4008 ttsSamples=34051 sampleRate=22050
+ttsOut=/storage/emulated/0/Android/data/com.shixiuhai.localinterp/files/text_test_out.wav

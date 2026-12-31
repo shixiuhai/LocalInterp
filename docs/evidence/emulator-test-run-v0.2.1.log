@@ -1,0 +1,192 @@
+[emulator-test] install dist/test/localinterp-0.2.1-x86_64.apk
+tests/fixtures/test_zh_16k.wav: 1 file pushed, 0 skipped. 64.6 MB/s (95694 bytes in 0.001s)
+---- zh_to_en ----
+LocalInterp file test
+wav=/sdcard/Android/data/com.shixiuhai.localinterp/files/test_input.wav
+pair=zh|en
+audioSec=2.99
+modelLoadMs=67
+locked=auto
+segments=1
+--- segment 0
+lang=zh->en
+source=今天天气很好，我们出去走走吧。
+translation=It's a nice day. Let's go for a walk.
+mtMs=1674 ttsMs=4186 e2eAfterEouMs=6519
+ttsOut=/storage/emulated/0/Android/data/com.shixiuhai.localinterp/files/file_test_out.wav
+ttsOutSec=2.17
+totalMs=8645
+PASS zh_to_en
+tests/fixtures/test_en_16k.wav: 1 file pushed, 0 skipped. 46.0 MB/s (39676 bytes in 0.001s)
+---- en_to_zh ----
+LocalInterp file test
+wav=/sdcard/Android/data/com.shixiuhai.localinterp/files/test_input.wav
+pair=zh|en
+audioSec=1.24
+modelLoadMs=56
+locked=auto
+segments=1
+--- segment 0
+lang=en->zh
+source=Hello, how are you today?
+translation=你好,你今天好吗?
+mtMs=1230 ttsMs=3952 e2eAfterEouMs=5477
+ttsOut=/storage/emulated/0/Android/data/com.shixiuhai.localinterp/files/file_test_out.wav
+ttsOutSec=1.93
+totalMs=6536
+PASS en_to_zh
+tests/fixtures/test_zh_en_mix_16k.wav: 1 file pushed, 0 skipped. 160.3 MB/s (263326 bytes in 0.002s)
+---- mixed_auto_switch ----
+LocalInterp file test
+wav=/sdcard/Android/data/com.shixiuhai.localinterp/files/test_input.wav
+pair=zh|en
+audioSec=8.23
+modelLoadMs=55
+locked=auto
+segments=2
+--- segment 0
+lang=zh->en
+source=今天天气很好，我们出去走走吧。
+translation=It's a nice day. Let's go for a walk.
+mtMs=1451 ttsMs=4143 e2eAfterEouMs=6078
+--- segment 1
+lang=en->zh
+source=Hello, how are you today?
+translation=你好,你今天好吗?
+mtMs=992 ttsMs=3999 e2eAfterEouMs=5183
+ttsOut=/storage/emulated/0/Android/data/com.shixiuhai.localinterp/files/file_test_out.wav
+ttsOutSec=1.74
+totalMs=15247
+PASS mixed_auto_switch
+tests/fixtures/test_zh_noisy_zh_en_16k.wav: 1 file pushed, 0 skipped. 119.8 MB/s (215326 bytes in 0.002s)
+---- noisy_two_turns ----
+LocalInterp file test
+wav=/sdcard/Android/data/com.shixiuhai.localinterp/files/test_input.wav
+pair=zh|en
+audioSec=6.73
+modelLoadMs=51
+locked=auto
+segments=2
+--- segment 0
+lang=zh->en
+source=今天天气很好，我们出去走走吧。
+translation=It's a nice day. Let's go for a walk.
+mtMs=1457 ttsMs=4037 e2eAfterEouMs=6354
+--- segment 1
+lang=en->zh
+source=Hello, how are you today?
+translation=你好,你今天好吗?
+mtMs=925 ttsMs=3922 e2eAfterEouMs=5158
+ttsOut=/storage/emulated/0/Android/data/com.shixiuhai.localinterp/files/file_test_out.wav
+ttsOutSec=1.66
+totalMs=14998
+PASS noisy_two_turns
+tests/fixtures/test_zh_16k.wav: 1 file pushed, 0 skipped. 77.7 MB/s (95694 bytes in 0.001s)
+---- zh_to_uz ----
+LocalInterp file test
+wav=/sdcard/Android/data/com.shixiuhai.localinterp/files/test_input.wav
+pair=zh|uz
+audioSec=2.99
+modelLoadMs=46
+locked=auto
+segments=1
+--- segment 0
+lang=zh->uz
+source=今天天气很好，我们出去走走吧。
+translation=Yaxshi kun, keling, bir yurish.
+mtMs=2510 ttsMs=3402 e2eAfterEouMs=6572
+ttsOut=/storage/emulated/0/Android/data/com.shixiuhai.localinterp/files/file_test_out.wav
+ttsOutSec=1.56
+totalMs=8450
+PASS zh_to_uz
+tests/fixtures/test_uz_16k.wav: 1 file pushed, 0 skipped. 64.8 MB/s (41992 bytes in 0.001s)
+---- uz_to_zh ----
+LocalInterp file test
+wav=/sdcard/Android/data/com.shixiuhai.localinterp/files/test_input.wav
+pair=zh|uz
+audioSec=1.31
+modelLoadMs=55
+locked=auto
+segments=1
+--- segment 0
+lang=uz->zh
+source=Salom, qalaysiz?
+translation=嘿,你要留下来?
+mtMs=1985 ttsMs=3721 e2eAfterEouMs=5953
+ttsOut=/storage/emulated/0/Android/data/com.shixiuhai.localinterp/files/file_test_out.wav
+ttsOutSec=1.56
+totalMs=7042
+PASS uz_to_zh
+---- text_en_to_zh ----
+LocalInterp text test
+pair=zh|en
+input=Where is the nearest hospital?
+src=en tgt=zh
+output=最近的医院在哪里?
+mtMs=1114 ttsMs=3607 ttsSamples=40379 sampleRate=22050
+ttsOut=/storage/emulated/0/Android/data/com.shixiuhai.localinterp/files/text_test_out.wav
+PASS text_en_to_zh
+---- text_zh_to_en ----
+LocalInterp text test
+pair=zh|en
+input=请问最近的地铁站在哪里？
+src=zh tgt=en
+output=Where's the nearest subway station?
+mtMs=1386 ttsMs=3495 ttsSamples=35812 sampleRate=22050
+ttsOut=/storage/emulated/0/Android/data/com.shixiuhai.localinterp/files/text_test_out.wav
+PASS text_zh_to_en
+---- text_zh_to_uz ----
+LocalInterp text test
+pair=zh|uz
+input=今天天气很好，我们出去走走吧。
+src=zh tgt=uz
+output=Yaxshi kun, keling, bir yurish.
+mtMs=2592 ttsMs=3426 ttsSamples=39568 sampleRate=22050
+ttsOut=/storage/emulated/0/Android/data/com.shixiuhai.localinterp/files/text_test_out.wav
+PASS text_zh_to_uz
+---- text_en_to_uz ----
+LocalInterp text test
+pair=en|uz
+input=Where is the train station?
+src=en tgt=uz
+output=Temir yo'l qayerda?
+mtMs=1026 ttsMs=3134 ttsSamples=29976 sampleRate=22050
+ttsOut=/storage/emulated/0/Android/data/com.shixiuhai.localinterp/files/text_test_out.wav
+PASS text_en_to_uz
+---- text_uz_to_zh ----
+LocalInterp text test
+pair=zh|uz
+input=Salom, qalaysiz?
+src=uz tgt=zh
+output=嘿,你要留下来?
+mtMs=1993 ttsMs=3786 ttsSamples=41095 sampleRate=22050
+ttsOut=/storage/emulated/0/Android/data/com.shixiuhai.localinterp/files/text_test_out.wav
+PASS text_uz_to_zh
+---- text_en_to_ru ----
+LocalInterp text test
+pair=en|ru
+input=Hello, how are you today?
+src=en tgt=ru
+output=Алло, как ты сегодня?
+mtMs=1398 ttsMs=3317 ttsSamples=31100 sampleRate=22050
+ttsOut=/storage/emulated/0/Android/data/com.shixiuhai.localinterp/files/text_test_out.wav
+PASS text_en_to_ru
+---- text_en_to_ja ----
+LocalInterp text test
+pair=en|ja
+input=Hello, how are you today?
+src=en tgt=ja
+output=今日はどうやってる?
+mtMs=1446 ttsMs=4673 ttsSamples=76753 sampleRate=22050
+ttsOut=/storage/emulated/0/Android/data/com.shixiuhai.localinterp/files/text_test_out.wav
+PASS text_en_to_ja
+---- text_en_to_de ----
+LocalInterp text test
+pair=en|de
+input=Where is the train station?
+src=en tgt=de
+output=Wo ist die Bahnhof?
+mtMs=1202 ttsMs=3364 ttsSamples=31921 sampleRate=22050
+ttsOut=/storage/emulated/0/Android/data/com.shixiuhai.localinterp/files/text_test_out.wav
+PASS text_en_to_de
+SUMMARY pass=14 fail=0
