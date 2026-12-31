@@ -1,4 +1,4 @@
-# 测试记录 · LocalInterp v0.4.0
+# 测试记录 · LocalInterp v0.5.0
 
 环境：Android 13 x86_64 redroid 模拟器（`emulator-5554`，无真实麦克风/音频设备）；JVM 单测在 开发主机。证据见 `docs/evidence/`。
 
@@ -17,7 +17,7 @@
 
 ## 2. 模拟器端到端（28/28 通过）
 
-`bash tests/run_emulator_tests.sh`（APK `dist/test/localinterp-0.4.0-x86_64.apk`；脚本自动 `install -r`，按需解压语言对模型）。日志：`docs/evidence/emulator-test-run-v0.4.0.log`。
+`bash tests/run_emulator_tests.sh`（APK `dist/test/localinterp-0.5.0-x86_64.apk`；脚本自动 `install -r`，按需解压语言对模型）。日志：`docs/evidence/emulator-test-run-v0.5.0.log`。
 
 | 用例 | 输入 | 语言对 | 断言结果 |
 |---|---|---|---|
@@ -55,7 +55,8 @@
 - v0.2.1 布局重构与标准能力：见 `docs/ui-redesign.md`；模拟器无音频设备，语音打断/AEC/AudioFocus 仅编译与回归通过，真机待测。
 - 稳定性：`zipalign -c -P 16`、apksigner v1/v2/v3 校验通过；arm64/x86_64 静态检查见 `docs/evidence/apk-static-check-v0.2.2.log`。
 - v0.3.0 UI（模拟器截图 + 触摸注入）：对话页按住上方按钮时仅上方卡片/按钮高亮为实心、下方按钮变淡禁用（修复“点一侧另一侧也被触发”）；松开后自动复位（无麦克风输入时提示没听到声音）；消息结果页上半屏显示 English 原文、下半屏显示中文译文；亮/暗主题与 180° 倒置均验证；同传页运行态脉冲环/停止红按钮正常。
-- 静态检查：`zipalign -c -P 16`、apksigner v1/v2/v3（`docs/evidence/apk-static-check-v0.4.0.log`）。
+- 静态检查：`zipalign -c -P 16`、apksigner v1/v2/v3（`docs/evidence/apk-static-check-v0.5.0.log`）。
+- v0.5.0 质量优先模型矩阵（16 专用方向 + 全向 beam=4）下 e2e 仍 **28/28**、UI **25/25**；72 方向 chrF 矩阵平均 88.0（`docs/evidence/mt-matrix-v0.5.0.md`、`quality-v0.5.0.md`）；时延/内存见 `performance-v0.5.0.md`。
 
 ## 2.1 模拟器 UI 交互测试（25/25 通过）
 
@@ -65,7 +66,7 @@
 - 对话 PTT：按住上方仅上方出现「松开结束 · 正在听…」且下方 `enabled=false`；按住下方对称；滑出按钮出现「松开取消」、松手后无任务并复位；静音松开（模拟器无麦克风）提示后复位。
 - 语言切换：语言弹层 9 语种；选择 English 与当前 B 互换 → 顶部胶囊、对话按钮同步；交换按钮恢复；选择 Oʻzbekcha → 对话按钮显示「按住说 Oʻzbekcha」→ 恢复 中文；运行中切换语言对会自动停止同传并回到 `开始同传`。
 - 调试 WAV：设置→调试→内置示例中文→载入真实路径→运行文件测试→结果含 `segments=1`，不再出现「找不到文件」。
-- 证据：`docs/evidence/ui-test-run-v0.4.0.log`。
+- 证据：`docs/evidence/ui-test-run-v0.5.0.log`（v0.5.0 复跑 25/25）。
 
 ## 2.2 质量 / 性能 / 内存抽检
 

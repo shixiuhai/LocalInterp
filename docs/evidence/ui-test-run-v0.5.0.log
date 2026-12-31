@@ -1,0 +1,27 @@
+[ui-test] install /root/android/LocalInterp/dist/test/localinterp-0.5.0-x86_64.apk
+PASS listen starts idle
+PASS listen running shows stop
+PASS listen stops back to idle
+PASS talk tab present
+PASS talk idle has both hold buttons
+PASS hold upper activates only upper
+PASS slide off arms cancel
+PASS slide-cancel resets to idle
+PASS hold lower activates only lower
+PASS silent release returns to idle
+PASS settings sheet opens
+PASS language picker lists 9 languages
+PASS text tab has translate/speak actions
+PASS language picker has English row
+PASS picker swap updates top pair
+PASS talk buttons follow swapped pair
+PASS swap button restores pair and talk labels
+PASS language picker has Ozbekcha row
+PASS selecting Ozbekcha updates language A
+PASS talk labels reflect Ozbekcha pair
+PASS restore Chinese language
+PASS switching pair stops running listen
+PASS debug dialog offers built-in demo WAV
+PASS built-in demo loads a real path
+PASS debug WAV test runs to completion
+SUMMARY pass=25 fail=0

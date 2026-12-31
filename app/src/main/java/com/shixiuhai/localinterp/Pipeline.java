@@ -23,9 +23,13 @@ import com.shixiuhai.localinterp.core.Vad;
 import com.shixiuhai.localinterp.mt.MtEngine;
 import com.shixiuhai.localinterp.tts.TtsEngine;
 
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -1618,6 +1622,81 @@ public final class Pipeline {
                 fos.close();
             }
         }
+        return log.toString();
+    }
+
+    /**
+     * Translation matrix benchmark used for quality iteration. Reads a TSV corpus
+     * (id<TAB>lang<TAB>text), extracts any models needed, then translates every source row into
+     * all other supported languages with the real MtEngine path (beam search + pivot) and writes
+     * id, src, tgt, input, output, mtMs to outDir/mt_eval.log. Scoring is done by
+     * tests/score_mt_eval.py against the reference translations in the same corpus.
+     */
+    public String runMtMatrixEval(File corpus, File outDir, Listener l) throws Exception {
+        if (running) stop();
+        stopPtt();
+        if (l != null) listener = l;
+        if (outDir != null) outDir.mkdirs();
+        List<String[]> rows = new ArrayList<>();
+        try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(corpus), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = br.readLine()) != null) {
+                if (line.trim().isEmpty() || line.startsWith("#")) continue;
+                String[] p = line.split("\t");
+                if (p.length >= 3) rows.add(new String[]{p[0], p[1], p[2]});
+            }
+        }
+        StringBuilder log = new StringBuilder();
+        long tAll = System.currentTimeMillis();
+        // Extract every model file needed by any pair first (no-op when already extracted).
+        int prep = 0;
+        int totalPreps = 0;
+        for (int i = 0; i < Langs.ORDER.length; i++) {
+            for (int j = 0; j < Langs.ORDER.length; j++) if (i != j) totalPreps++;
+        }
+        postStatus("准备矩阵评测模型…");
+        for (int i = 0; i < Langs.ORDER.length; i++) {
+            for (int j = 0; j < Langs.ORDER.length; j++) {
+                if (i == j) continue;
+                store.ensureForPair(Langs.ORDER[i], Langs.ORDER[j], null);
+                prep++;
+                if (prep % 8 == 0) postStatus("准备矩阵评测模型 " + prep + "/" + totalPreps);
+            }
+        }
+        int done = 0;
+        int total = 0;
+        for (String[] r : rows) total += Langs.ORDER.length - 1;
+        for (String[] r : rows) {
+            String id = r[0], src = r[1], text = r[2];
+            if (!Langs.has(src)) continue;
+            for (String tgt : Langs.ORDER) {
+                if (tgt.equals(src)) continue;
+                long t0 = System.currentTimeMillis();
+                String trans;
+                try {
+                    trans = mt.translate(text, src, tgt);
+                } catch (Exception e) {
+                    trans = "ERROR:" + e.getMessage();
+                }
+                long ms = System.currentTimeMillis() - t0;
+                String in = text.replace('\t', ' ').replace('\n', ' ');
+                String out = trans == null ? "" : trans.replace('\t', ' ').replace('\n', ' ');
+                log.append(id).append('\t').append(src).append('\t').append(tgt).append('\t')
+                        .append(in).append('\t').append(out).append('\t').append(ms).append('\n');
+                done++;
+                if (done % 8 == 0) postStatus("矩阵评测 " + done + "/" + total);
+            }
+        }
+        log.append("# totalMs=").append(System.currentTimeMillis() - tAll).append('\n');
+        if (outDir != null) {
+            FileOutputStream fos = new FileOutputStream(new File(outDir, "mt_eval.log"));
+            try {
+                fos.write(log.toString().getBytes(StandardCharsets.UTF_8));
+            } finally {
+                fos.close();
+            }
+        }
+        postStatus("矩阵评测完成");
         return log.toString();
     }
 

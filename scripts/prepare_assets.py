@@ -35,7 +35,9 @@ LANG_VOICE_MODEL = {
     "de": "de_DE-kerstin-medium.onnx",
 }
 ASR_PACKS = ["zh", "en-ru-uk", "uz", "ja", "en-es-it-pt", "fr-de"]
-MT_DIRS = ["zh-en", "en-zh", "uz-en", "en-uz", "mul-en", "en-mul"]
+MT_DIRS = ["zh-en", "en-zh", "uz-en", "en-uz", "ja-en", "en-ja",
+           "fr-en", "en-fr", "es-en", "en-es", "de-en", "en-de", "ru-en", "en-ru",
+           "uk-en", "en-uk"]
 
 
 def sha256_file(path):

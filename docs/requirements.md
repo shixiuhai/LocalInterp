@@ -1,4 +1,4 @@
-# 需求规格 · LocalInterp v0.4.0（实现状态版）
+# 需求规格 · LocalInterp v0.5.0（实现状态版）
 
 - 版本：v0.6（2026-12-31），对应调研文档 `docs/research/ondevice-interpreter-2026-12（内部）/REQUIREMENTS.md`
 - 硬约束：模型全部打进 APK；不用 llama.cpp / GGUF，走原生（ONNX Runtime Android + 官方 Android 库）；TTS 模型要小；同一会话自动判断源/目标语种；大部分手机通用；三种模式都做。
@@ -116,3 +116,10 @@
 - **顶部语言切换**：选择/互换/运行中切换都停止旧会话与 PTT 任务，三页标签、对话按钮、文本方向同步；UI 自动化验证。
 - **调试 WAV**：内置中/英示例、系统文件选择、目录文件列表、友好错误提示；UI 自动化完整跑通。
 - **测试**：新增 `tests/make_fixtures.py`、`tests/run_ui_tests.py`、`docs/testing-plan.md`；e2e 扩到 28 项（四轮、10dB 噪声、纯噪声 0 段、PTT 中乌双向、西/法语文本等），UI 21 项。
+
+## 11. v0.5.0 增补（2027-01-01，质量优先：任意两语种翻译质量）
+
+- 目标：慢一点没关系，任意两门语言之间转换效果要好；先做 72 方向 chrF 矩阵评测再改方案。
+- 方案：全 16 个英↔X 方向使用专用 OPUS-MT/HPLT 模型（移除共享 mul 枢纽）；所有方向 beam=4；英文缩写展开、en→ja/en→uz/uz→en 常用短语校正；非英语对经英语中转（两段均专用模型）。
+- 验收：72 方向平均 chrF 60.1 → 88.0；分目标 de 100 / ja 98.3 / ru 97.6 / uz 95.1 / es 85.6 / fr 85.2 / zh 82.0 / en 76.3 / uk 71.6；证据 `docs/evidence/mt-matrix-v0.5.0.{md,tsv}`。
+- 代价：APK 2.28 GiB（按 pair 解压）；真机内存与端到端时延待 K40 复测；日语 TTS 为已知限制。

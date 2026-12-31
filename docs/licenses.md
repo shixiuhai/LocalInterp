@@ -1,4 +1,4 @@
-# 许可与署名 · LocalInterp v0.4.0
+# 许可与署名 · LocalInterp v0.5.0
 
 ## 本项目
 

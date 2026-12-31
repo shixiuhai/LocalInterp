@@ -7,7 +7,7 @@ Verifies (without relying on coordinates):
   - Dragging the finger off the hold button arms "release to cancel" and cancels without a result
   - Releasing with no speech (emulator mic is silent) returns to idle
   - Settings sheet, language picker (9 languages incl. Ozbekcha), text tab controls
-Run: python3 tests/run_ui_tests.py [--apk dist/test/localinterp-0.4.0-x86_64.apk]
+Run: python3 tests/run_ui_tests.py [--apk dist/test/localinterp-0.5.0-x86_64.apk]
 """
 import os
 import re
@@ -111,7 +111,7 @@ def tap(n):
 
 
 def main():
-    apk = os.path.join(ROOT, "dist/test/localinterp-0.4.0-x86_64.apk")
+    apk = os.path.join(ROOT, "dist/test/localinterp-0.5.0-x86_64.apk")
     if "--apk" in sys.argv:
         apk = sys.argv[sys.argv.index("--apk") + 1]
     if os.path.isfile(apk):

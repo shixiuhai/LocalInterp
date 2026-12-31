@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>本地同传 LocalInterp v0.4.0 · 离线 APK 下载</title>
+<title>本地同传 LocalInterp v0.5.0 · 离线 APK 下载</title>
 <style>
   :root{--bg:#f4f6f8;--surface:#fff;--surface2:#eef1f5;--text:#101828;--muted:#667085;--accent:#0f766e;--accent-soft:#e0f2f0;--border:#e4e7ec;--amber:#b54708}
   *{box-sizing:border-box}
@@ -41,31 +41,30 @@
 <body>
 <div class="wrap">
   <div class="eyebrow">Android · 完全离线 · 9 语种 · 双向同声传译</div>
-  <h1>本地同传 <span style="color:var(--accent)">LocalInterp</span> <span class="pill">v0.4.0</span></h1>
+  <h1>本地同传 <span style="color:var(--accent)">LocalInterp</span> <span class="pill">v0.5.0</span></h1>
   <p class="sub">Silero VAD · TinyASR · OPUS-MT / HPLT（ONNX Runtime）· Piper（sherpa-onnx 1.13.8）。模型全部打进 APK，按语言对按需解压；不联网、不上传音频。</p>
 
   <div class="card download">
     <div>
-      <div class="row"><span class="pill">v0.4.0 · arm64-v8a</span><span class="meta">Android 8.0+ · 1.09 GiB（1,166,164,744 B）</span></div>
+      <div class="row"><span class="pill">v0.5.0 · arm64-v8a</span><span class="meta">Android 8.0+ · 2.28 GiB（2,449,723,616 B）</span></div>
       <div style="margin-top:10px">
-        <a class="btn" href="localinterp-0.4.0-arm64-v8a.apk">下载 arm64 APK</a>
+        <a class="btn" href="localinterp-0.5.0-arm64-v8a.apk">下载 arm64 APK</a>
       </div>
-      <p class="meta" style="margin-top:10px">直链：<code>/localinterp-0.4.0-arm64-v8a.apk</code> · 模拟器测试包：<a href="test/localinterp-0.4.0-x86_64.apk">x86_64</a></p>
+      <p class="meta" style="margin-top:10px">直链：<code>/localinterp-0.5.0-arm64-v8a.apk</code> · 模拟器测试包：<a href="test/localinterp-0.5.0-x86_64.apk">x86_64</a></p>
     </div>
     <div class="meta" style="max-width:360px">
-      SHA-256：<br><code>a39674426b658a5c02d7d9bbebcac02e212a4add3b3fb3a06b2899e356e81e92</code><br>
-      安装前预留约 2.5 GB（APK 1.1 GiB + 当前语言对解压 320–590 MiB；默认 zh⇄en 373 MiB）；切换语言对只补解压新增模型。
+      SHA-256：<br><code>6a7f41d635ca6d1101d1ced3f63f44fa6721c9734fd037e476f7eb3c98a664bf</code><br>
+      安装前预留约 4 GB（APK 2.28 GiB + 当前语言对解压 320–730 MiB；默认 zh⇄en 373 MiB）；切换语言对只补解压新增模型。
     </div>
   </div>
 
   <div class="card">
-    <h2>v0.4.0 更新</h2>
+    <h2>v0.5.0 更新</h2>
     <ul>
-      <li><b>对话渐进上屏 + 逐阶段取消</b>：松开后先显示识别原文 → 再显示译文 → 最后合成播报；录音时滑出按钮「松开取消」，识别/翻译/合成/播报时本侧按钮变「取消本轮」，同传页也有「取消本轮」。</li>
-      <li><b>乌兹别克语翻译修复</b>：HPLT uz↔en 改用 beam=4 解码、en→uz 展开英文缩写、uz→en 常用口语短语校正；zh↔uz 对话与常用短语恢复正确。</li>
-      <li><b>顶部语言对切换更可靠</b>：选择/互换/Oʻzbekcha 切换后三页标签、对话按钮、文本方向同步；运行中切换会安全停止旧会话与 PTT 任务。</li>
-      <li><b>调试 WAV 修复</b>：内置中文/English 示例 WAV 一键载入，也可选手机文件或目录已有文件，不再报找不到文件。</li>
-      <li>同传双向自动（脚本+词时间覆盖率仲裁）、按住说话、半双工防自环、AEC 语音打断保留；<b>测试</b> JVM 36/36、e2e 28/28、UI 25/25。</li>
+      <li><b>翻译质量优先（全专用模型 + 全向 beam）</b>：9 语种 ↔ 英语共 16 个专用 OPUS-MT / HPLT 双语模型，任意两语种经英语中转时两段都是专用模型；全部方向 beam=4；英文缩写展开、常用短语校正。</li>
+      <li><b>72 方向 chrF 矩阵评测</b>：平均 <b>88.0</b>（v0.4.0 基线 60.1）；目标语言 de 100 / ja 98.3 / ru 97.6 / uz 95.1 / es 85.6 / fr 85.2 / zh 82.0 / en 76.3 / uk 71.6（详见 docs/evidence/mt-matrix-v0.5.0.md）。</li>
+      <li>对话渐进上屏 + 逐阶段取消、乌兹别克语修复、语言切换联动、调试 WAV 内置示例、半双工防自环与 AEC 打断均保留。</li>
+      <li><b>测试</b> JVM 36/36、e2e 28/28、UI 25/25；APK 体积增至约 2.28 GiB（按语言对按需解压；慢一点换质量）。</li>
     </ul>
     <div class="shots">
       <img class="shot" src="docs/screenshots/main_listen.png" alt="同传收听">
@@ -113,7 +112,7 @@
   </div>
 
   <div class="footer">
-    <p>LocalInterp 0.4.0 · 项目代码 MIT · 第三方许可与署名见项目 <code>docs/licenses.md</code>。模型：TinyASR（Apache-2.0）、OPUS-MT / HPLT（CC-BY 4.0）、Piper 音色（CC0 / CC-BY 4.0 / Apache-2.0）、espeak-ng-data（GPL-3.0）、sherpa-onnx 1.13.8（Apache-2.0）、ONNX Runtime（MIT）、Silero VAD（MIT）。</p>
+    <p>LocalInterp 0.5.0 · 项目代码 MIT · 第三方许可与署名见项目 <code>docs/licenses.md</code>。模型：TinyASR（Apache-2.0）、OPUS-MT / HPLT（CC-BY 4.0）、Piper 音色（CC0 / CC-BY 4.0 / Apache-2.0）、espeak-ng-data（GPL-3.0）、sherpa-onnx 1.13.8（Apache-2.0）、ONNX Runtime（MIT）、Silero VAD（MIT）。</p>
     <p>本地下载站由 nginx 提供（8096）。项目目录：<code>LocalInterp</code>。</p>
   </div>
 </div>

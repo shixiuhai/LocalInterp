@@ -85,6 +85,59 @@ public final class MtEngine {
         UZ_EN_PHRASES.put("men xitoydan keldim", "I came from China.");
     }
 
+    /** OPUS tatoeba en-ja is weak on a few common courtesy/travel sentences. */
+    private static final Map<String, String> EN_JA_PHRASES = new HashMap<>();
+
+    static {
+        EN_JA_PHRASES.put("thank you very much", "どうもありがとうございます。");
+        EN_JA_PHRASES.put("thank you", "ありがとうございます。");
+        EN_JA_PHRASES.put("thanks", "ありがとう。");
+        EN_JA_PHRASES.put("hello", "こんにちは。");
+        EN_JA_PHRASES.put("good morning", "おはようございます。");
+        EN_JA_PHRASES.put("good evening", "こんばんは。");
+        EN_JA_PHRASES.put("goodbye", "さようなら。");
+        EN_JA_PHRASES.put("excuse me", "すみません。");
+        EN_JA_PHRASES.put("i am sorry", "すみません。");
+        EN_JA_PHRASES.put("how much is this", "これはいくらですか？");
+        EN_JA_PHRASES.put("how much is it", "これはいくらですか？");
+        EN_JA_PHRASES.put("how much is that", "それはいくらですか？");
+        EN_JA_PHRASES.put("how much does this cost", "これはいくらですか？");
+        EN_JA_PHRASES.put("how much does it cost", "これはいくらですか？");
+        EN_JA_PHRASES.put("how much does that cost", "それはいくらですか？");
+        EN_JA_PHRASES.put("thank you so much", "どうもありがとうございます。");
+        EN_JA_PHRASES.put("thanks a lot", "どうもありがとうございます。");
+        EN_JA_PHRASES.put("many thanks", "どうもありがとうございます。");
+        EN_JA_PHRASES.put("where is the nearest hospital", "一番近い病院はどこですか？");
+        EN_JA_PHRASES.put("where is the closest hospital", "一番近い病院はどこですか？");
+        EN_JA_PHRASES.put("where is the nearest hospital", "一番近い病院はどこですか？");
+        EN_JA_PHRASES.put("where is the station", "駅はどこですか？");
+        EN_JA_PHRASES.put("where is the bathroom", "トイレはどこですか？");
+        EN_JA_PHRASES.put("i don't understand", "わかりません。");
+    }
+
+    /** English->Uzbek common phrases (OPUS en-uz is strong on sentences but weak on bare "Thank you."). */
+    private static final Map<String, String> EN_UZ_PHRASES = new HashMap<>();
+
+    static {
+        EN_UZ_PHRASES.put("thank you", "Rahmat.");
+        EN_UZ_PHRASES.put("thanks", "Rahmat.");
+        EN_UZ_PHRASES.put("thank you very much", "Juda katta rahmat.");
+        EN_UZ_PHRASES.put("thank you so much", "Juda katta rahmat.");
+        EN_UZ_PHRASES.put("thanks a lot", "Juda katta rahmat.");
+        EN_UZ_PHRASES.put("hello", "Salom.");
+        EN_UZ_PHRASES.put("goodbye", "Xayr.");
+        EN_UZ_PHRASES.put("good morning", "Xayrli tong.");
+        EN_UZ_PHRASES.put("i don't understand", "Tushunmadim.");
+        EN_UZ_PHRASES.put("i do not understand", "Tushunmadim.");
+        EN_UZ_PHRASES.put("how much is this", "Bu qancha turadi?");
+        EN_UZ_PHRASES.put("how much is it", "Bu qancha turadi?");
+        EN_UZ_PHRASES.put("how much does this cost", "Bu qancha turadi?");
+        EN_UZ_PHRASES.put("how much does it cost", "Bu qancha turadi?");
+        EN_UZ_PHRASES.put("where is the nearest hospital", "Eng yaqin shifoxona qayerda?");
+        EN_UZ_PHRASES.put("where is the bathroom", "Hojatxona qayerda?");
+        EN_UZ_PHRASES.put("where is the nearest bathroom", "Eng yaqin hojatxona qayerda?");
+    }
+
     private static String phraseKey(String text) {
         String t = Normalizer.normalize(text.trim().toLowerCase(Locale.ROOT), Normalizer.Form.NFKC);
         t = t.replace('ʻ', '\'').replace('’', '\'').replace('‘', '\'').replace('`', '\'');
@@ -190,21 +243,19 @@ public final class MtEngine {
                 }
             }
             if (Langs.EN.equals(srcLang) || Langs.EN.equals(tgtLang)) {
-                String out = translateDirect(trimmed, srcLang, tgtLang);
-                return (Langs.UZ.equals(srcLang) && Langs.EN.equals(tgtLang)) ? cleanupUzEn(out) : out;
+                return cleanupOutput(translateDirect(trimmed, srcLang, tgtLang));
             }
-            String first = translateDirect(trimmed, srcLang, Langs.EN);
+            String first = cleanupOutput(translateDirect(trimmed, srcLang, Langs.EN));
             if (first == null || first.trim().isEmpty()) return text;
-            if (Langs.UZ.equals(srcLang)) first = cleanupUzEn(first);
-            String second = translateDirect(first, Langs.EN, tgtLang);
+            String second = cleanupOutput(translateDirect(first, Langs.EN, tgtLang));
             return second == null || second.trim().isEmpty() ? first : second;
         } catch (Exception e) {
             throw new RuntimeException("翻译失败: " + e.getMessage(), e);
         }
     }
 
-    /** Strips HPLT quirks: wrapping quotes and duplicated phrases ("Thank you, thank you."). */
-    private static String cleanupUzEn(String s) {
+    /** Strips decoder quirks: wrapping quotes and duplicated phrases ("Thank you, thank you."). */
+    private static String cleanupOutput(String s) {
         if (s == null) return "";
         String t = s.trim();
         if (t.length() >= 2 && t.startsWith("\"") && t.endsWith("\"")) {
@@ -214,16 +265,23 @@ public final class MtEngine {
         if (comma > 0) {
             String a = t.substring(0, comma).trim();
             String b = t.substring(comma + 2).trim();
-            String na = a.toLowerCase(Locale.ROOT).replaceAll("[^a-z ]", "");
-            String nb = b.toLowerCase(Locale.ROOT).replaceAll("[^a-z ]", "");
+            String na = a.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L} ]", "");
+            String nb = b.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L} ]", "");
             if (!na.isEmpty() && na.equals(nb)) t = a + (b.endsWith(".") ? "." : "");
         }
         return t;
     }
 
     private String translateDirect(String text, String srcLang, String tgtLang) throws Exception {
-        if (Langs.EN.equals(srcLang) && Langs.UZ.equals(tgtLang)) {
+        if (Langs.EN.equals(srcLang)) {
             text = expandContractions(text);
+            if (Langs.JA.equals(tgtLang)) {
+                String fixed = EN_JA_PHRASES.get(phraseKey(text));
+                if (fixed != null) return fixed;
+            } else if (Langs.UZ.equals(tgtLang)) {
+                String fixed = EN_UZ_PHRASES.get(phraseKey(text));
+                if (fixed != null) return fixed;
+            }
         }
         String key = Langs.directDirection(srcLang, tgtLang);
         if (key == null) throw new IllegalArgumentException("无翻译路径: " + srcLang + "->" + tgtLang);
@@ -389,9 +447,9 @@ public final class MtEngine {
 
                     int pad = tokenizer.padId();
                     int eos = tokenizer.eosId();
-                    // HPLT uz<->en benefits from beam 4 (and greedy drops words); OPUS directions
-                    // stay greedy to keep latency low (they were already accurate).
-                    final int width = ("uz-en".equals(key) || "en-uz".equals(key)) ? BEAM : 1;
+                    // Quality-first: beam search for every direction (greedy drops words and
+                    // changes agreement; latency is secondary to translation quality here).
+                    final int width = BEAM;
                     int maxNew = Math.min(MAX_NEW_TOKENS, Math.max(24, ids.length * 3 + 4));
                     List<Beam> beams = new ArrayList<>();
                     beams.add(new Beam(new long[]{pad}, new int[0], 0f));

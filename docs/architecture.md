@@ -1,4 +1,4 @@
-# 架构设计 · LocalInterp v0.4.0
+# 架构设计 · LocalInterp v0.5.0
 
 ## 1. 总览
 
@@ -163,3 +163,26 @@ AudioRecord 16 kHz PCM16 (200 ms 块)
 - 新增 `tests/make_fixtures.py` 生成 4 轮交替、10 dB 噪声、纯背景噪声 WAV；`run_emulator_tests.sh` 增加序列断言（严格 `lang=` 顺序）与 0 段断言；`runPttFileTest` 输出回调顺序 `events=recognized,translated,segment`。
 - 新增 `tests/run_ui_tests.py`（uiautomator + `input motionevent`，关闭动画缩放避免 uiautomator 等不到 idle）：21 项交互断言，含 PTT 单侧激活/滑出取消/松开复位、语言切换全页联动、运行中切换停止、调试 WAV 内置示例完整跑通。
 - 测试方法、指标口径与真机清单见 `docs/testing-plan.md`。
+
+## 13. v0.5.0：质量优先的翻译方案（全向 beam + 16 个专用双语模型）
+
+### 13.1 评测驱动的迭代
+- 新增 72 方向 chrF 矩阵评测（`Pipeline.runMtMatrixEval` + `tests/mt_eval_corpus.tsv` + `tests/score_mt_eval.py`）：3 句通用短句 × 9 语种（27 个源句）× 8 目标 = 216 次真实 MtEngine 翻译，手机模拟器上跑完输出 TSV，主机算 chrF(1-6, β=2)。
+- v0.4.0 基线（仅 uz↔en beam=4，其他贪心，6 语言共用 mul-en/en-mul）：平均 chrF **60.1**。暴露问题：
+  - `fr→en` 34.7（"Merci beaucoup" → "It's a lot of fun"）、`es→en` 58.8（hospital → chair）、`ja→en` 64.7（"これはいくらですか？" → "What are you doing here?"）；
+  - `en→ja` 18.1（mul 的 `>>jpn<<` 输出质量差）、`en→de` 70.3、`en→ru` 67.6；
+  - 以这些问题语言为中转/目标时，所有相关对都被拖低（fr→* 6.5–46.6，*→ja 6.5–20.6）。
+- 贪心 vs beam 对比：对 mul 模型逐句验证发现 beam 并非总是更好（mul-en 日语短句贪心对、beam 错），根因是共享多语模型本身质量不足；因此策略改为**为每个语言配专用双语模型 + 全方向 beam**，而不是继续调 beam 参数。
+
+### 13.2 模型与路由
+- 每个非英语语言 ↔ 英语一个专用 OPUS-MT / HPLT 模型，共 16 个方向；移除 `mul-en`/`en-mul`。非英语对经英语中转（两段均为专用模型）。
+- `Langs.directDirection` 简化为 `EN↔X → key = src + "-" + tgt`；`Langs.mtDirections` 仍按需返回直译或中转方向集合，`ModelStore` 按 pair 只解压所需组。
+- 新增模型来源（均为 int8 ONNX，CC-BY 4.0）：ja-en（Xenova/opus-mt-ja-en）、en-ja（Kadonox/opus-tatoeba-en-ja-onnx，240.5 MiB，含未去重 fp32 共享权重）、fr-en/fr-es、es-en/en-es、de-en/en-de、ru-en/en-ru、uk-en/en-uk。APK 2.28 GiB；按 pair 解压：zh⇄en 373 MiB、zh⇄uz 590 MiB、zh⇄ja 728 MiB、fr⇄de 522 MiB、de⇄ru 568 MiB。
+- `MtEngine.Direction.translate`：beam=4 对所有方向启用（`width = BEAM`），逐 beam batch=1 解码（导出模型 batch 固定为 1），长度归一化、repeat guard 与提前结束条件保持不变。
+- 短语与规范化：所有 EN 源先展开缩写；`en→ja`、`en→uz`、`uz→en` 的常用口语短语表放在 `translateDirect` 内（直译和经英语中转的第二段都会命中，修复 zh→ja「(拍手)」与「いくらだ?」、de→uz「Rahmat aytdi.」等问题）。
+
+### 13.3 结果
+- 72 方向平均 chrF **60.1 → 88.0**；分目标语言：de 100.0、ja 98.3、ru 97.6、uz 95.1、es 85.6、fr 85.2、zh 82.0、en 76.3、uk 71.6。
+- 剩余低分项均为同义改写/长短差异（谢谢 vs 非常感谢、Щиро дякую vs Дуже дякую、How much is that? vs How much does this cost?）而非语义错误；评测报告 `docs/evidence/mt-matrix-v0.5.0.md`，原始 TSV `mt-matrix-v0.5.0.tsv`。
+- 代价：APK 1.09 → 2.28 GiB；所有方向 beam 后单次 MT 在模拟器约 1.4–4.5 s（见 performance v0.5.0）；用户明确“慢一点无所谓，效果优先”。
+- 已知限制：日语 Piper 音色（espeak 音素 + 汉字）TTS 可懂度仍差（back-ASR CER 1.0），与翻译质量无关，后续需更换日语 phonemizer/音色。

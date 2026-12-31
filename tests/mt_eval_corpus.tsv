@@ -1,0 +1,28 @@
+# id	lang	text  (3 sentences x 9 languages; each row is translated into the other 8 languages)
+hosp	zh	最近的医院在哪里？
+hosp	en	Where is the nearest hospital?
+hosp	uz	Eng yaqin shifoxona qayerda?
+hosp	ru	Где ближайшая больница?
+hosp	uk	Де найближча лікарня?
+hosp	ja	一番近い病院はどこですか？
+hosp	es	¿Dónde está el hospital más cercano?
+hosp	fr	Où est l'hôpital le plus proche ?
+hosp	de	Wo ist das nächste Krankenhaus?
+thanks	zh	非常感谢。
+thanks	en	Thank you very much.
+thanks	uz	Juda katta rahmat.
+thanks	ru	Большое спасибо.
+thanks	uk	Дуже дякую.
+thanks	ja	どうもありがとうございます。
+thanks	es	Muchas gracias.
+thanks	fr	Merci beaucoup.
+thanks	de	Vielen Dank.
+cost	zh	这个多少钱？
+cost	en	How much does this cost?
+cost	uz	Bu qancha turadi?
+cost	ru	Сколько это стоит?
+cost	uk	Скільки це коштує?
+cost	ja	これはいくらですか？
+cost	es	¿Cuánto cuesta esto?
+cost	fr	Combien ça coûte ?
+cost	de	Wie viel kostet das?

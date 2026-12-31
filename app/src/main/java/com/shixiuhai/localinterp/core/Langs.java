@@ -7,7 +7,8 @@ import java.util.Map;
 
 /**
  * Supported language registry: display names, TinyASR pack/session codes, tinylid codes,
- * Piper voice files and the OPUS-MT routing (direct direction or pivot through English).
+ * Piper voice files and the OPUS-MT routing (dedicated bilingual model, multilingual hub, or
+ * pivot through English).
  */
 public final class Langs {
 
@@ -104,13 +105,12 @@ public final class Langs {
     /** OPUS-MT direction key used to translate directly between two languages, or null if a pivot is needed. */
     public static String directDirection(String src, String tgt) {
         if (src.equals(tgt)) return null;
-        if (EN.equals(src) && ZH.equals(tgt)) return "en-zh";
-        if (ZH.equals(src) && EN.equals(tgt)) return "zh-en";
-        if (EN.equals(src) && UZ.equals(tgt)) return "en-uz";
-        if (UZ.equals(src) && EN.equals(tgt)) return "uz-en";
-        if (EN.equals(src) && MAP.containsKey(tgt)) return "en-mul";
-        if (MAP.containsKey(src) && EN.equals(tgt)) return "mul-en";
-        return null;
+        // Every language has a dedicated OPUS-MT / HPLT bilingual model against English
+        // (higher quality than the shared mul hub; non-English pairs pivot through English).
+        if (!EN.equals(src) && !EN.equals(tgt)) return null;
+        String other = EN.equals(src) ? tgt : src;
+        if (!MAP.containsKey(other)) return null;
+        return src + "-" + tgt;
     }
 
     private static void addPathDirections(List<String> out, String src, String tgt) {

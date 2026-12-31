@@ -1795,7 +1795,27 @@ public final class MainActivity extends Activity implements Pipeline.Listener {
         File dir = getExternalFilesDir(null);
         if (dir == null) dir = getFilesDir();
         final File outDir = dir;
-        if ("file".equals(auto)) {
+        if ("mteval".equals(auto)) {
+            String corpusPath = it.getStringExtra("corpus");
+            if (corpusPath == null) corpusPath = new File(outDir, "mt_eval.tsv").getAbsolutePath();
+            final File corpus = new File(corpusPath);
+            if (readStatus != null) readStatus.setText("矩阵评测运行中…");
+            new Thread(() -> {
+                try {
+                    String log = pipeline.runMtMatrixEval(corpus, outDir, this);
+                    Log.i(TAG, "mt matrix eval done");
+                    runOnUiThread(() -> {
+                        if (readStatus != null) readStatus.setText("矩阵评测完成");
+                        if (fileResult != null) fileResult.setText(tail(log, 2500));
+                    });
+                } catch (Exception e) {
+                    Log.e(TAG, "mt matrix eval failed", e);
+                    runOnUiThread(() -> {
+                        if (readStatus != null) readStatus.setText("矩阵评测失败: " + e.getMessage());
+                    });
+                }
+            }, "auto-mteval").start();
+        } else if ("file".equals(auto)) {
             String wavPath = it.getStringExtra("wav");
             if (wavPath == null) wavPath = new File(outDir, "test_input.wav").getAbsolutePath();
             String lock = it.getStringExtra("lock");
