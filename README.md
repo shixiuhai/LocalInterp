@@ -27,7 +27,8 @@
 ## 1. 下载与安装
 
 - GitHub 仓库：**<https://github.com/shixiuhai/LocalInterp>**（源码/文档/Release；模型与 APK 不入库）
-- 局域网下载站（内网）：见发布说明；下载页与直链由 nginx 提供（`dist/`）。
+- 局域网下载站（内网）：见发布说明；下载页与直链由 nginx 提供（`dist/`），提供完整 arm64 APK。
+- GitHub Release v0.5.0：GitHub 单附件限制 2 GiB，2.28 GiB 的 APK 拆成 `localinterp-0.5.0-arm64-v8a.apk.part1`（1.30 GB）+ `.part2`（1.15 GB）；下载后用 `cat *.part1 *.part2 > localinterp-0.5.0-arm64-v8a.apk` 合并，SHA-256 应为 `6a7f41d635ca6d1101d1ced3f63f44fa6721c9734fd037e476f7eb3c98a664bf`。
 
 - arm64：`2,449,723,616 B`（约 2.28 GiB），SHA-256 `6a7f41d635ca6d1101d1ced3f63f44fa6721c9734fd037e476f7eb3c98a664bf`
 - x86_64：`2,461,941,972 B`，SHA-256 `a30c34289ed316eb0eb1f022412a89416e0e432ff7210383681cb81530fbeecf`
