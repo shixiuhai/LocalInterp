@@ -1,31 +1,31 @@
-# Documentation
+# 文档说明
 
-This directory contains the engineering documentation for LocalInterp. The project README is the entry point for installation and first use; the documents below cover build tasks, product requirements, system design and reference material.
+本目录保存 LocalInterp 的工程文档。项目根目录的 README 是安装和首次使用的入口，下面的文档分别说明构建与测试方法、产品需求、系统设计和参考资料。
 
-The structure follows four documentation types:
+文档按四类内容组织：
 
-- **Getting started** and task instructions: how to install, build, test and operate the app.
-- **Reference**: exact requirements, model inventory, interface specification and licenses.
-- **Explanation**: how the system works and why the main design choices were made.
+- **入门与任务指南**：如何安装、构建、测试和使用应用。
+- **参考**：需求条目、模型清单、界面规格和许可证等需要精确查阅的内容。
+- **解释**：系统如何工作，以及主要设计取舍的原因。
 
-## Document map
+## 文档地图
 
-| Document | Type | Audience | Contents |
+| 文档 | 类型 | 面向读者 | 内容 |
 |---|---|---|---|
-| [../README.md](../README.md) | Overview and quick start | Users | Features, screenshots, download, first use, repository layout |
-| [requirements.md](requirements.md) | Reference | Product and engineering | Scope, FR-01 to FR-15, non-functional requirements, implementation map, constraints |
-| [architecture.md](architecture.md) | Explanation | Engineering | Data flow, language arbitration, half-duplex and barge-in, push-to-talk, translation, synthesis, model storage, threads |
-| [ui.md](ui.md) | Reference | Design and engineering | Screen layout, interaction states, visual tokens, accessibility labels |
-| [models.md](models.md) | Reference | Engineering | Bundled models, sizes, sources, conversion, routing, decoding, quality results |
-| [build.md](build.md) | Task guide | Engineering | Prerequisites, third-party fetch, model preparation, native build, APK signing, release packaging |
-| [testing.md](testing.md) | Task guide and reference | Engineering and QA | Test layers, commands, cases, quality and performance results, gaps |
-| [licenses.md](licenses.md) | Reference | Legal and compliance | MIT project license, third-party models, voices, runtimes and attribution |
+| [../README.md](../README.md) | 概览与快速开始 | 使用者 | 功能、截图、下载、首次使用、仓库结构 |
+| [requirements.md](requirements.md) | 参考 | 产品和研发 | 适用范围、FR-01 至 FR-15、非功能需求、实现位置、已知约束 |
+| [architecture.md](architecture.md) | 解释 | 研发 | 数据流、语种仲裁、半双工与打断、按住说话、翻译、合成、模型存储、线程 |
+| [ui.md](ui.md) | 参考 | 设计和研发 | 页面布局、交互状态、视觉变量、无障碍描述 |
+| [models.md](models.md) | 参考 | 研发 | 内置模型、体积、来源、转换方法、翻译路由、解码策略和质量评测结果 |
+| [build.md](build.md) | 任务指南 | 研发 | 环境依赖、第三方依赖、模型准备、原生库构建、APK 签名、发布分包 |
+| [testing.md](testing.md) | 任务指南与参考 | 研发和测试 | 测试分层、运行命令、用例表、质量与性能数据、未覆盖项 |
+| [licenses.md](licenses.md) | 参考 | 法务与合规 | MIT 项目许可、第三方模型、音色、运行库和署名要求 |
 
-## Conventions
+## 编写约定
 
-- Documents describe the behavior of the current release. Change history belongs in git commits and release notes, not in these files.
-- Commands assume the repository root as the working directory.
-- File and class names refer to the current source tree. Model paths are relative to `models/` unless stated otherwise.
-- Measurements state the environment and method used to obtain them.
-- Public documentation does not include local deployment configuration, private network addresses or internal working notes.
-- License and attribution details are kept in [licenses.md](licenses.md), with license texts under [`../licenses/`](../licenses/).
+- 文档只描述当前版本的行为，修改历史放在 git 提交和发布说明里。
+- 命令默认在仓库根目录执行。
+- 文件名和类名指当前源码树；模型路径如无特别说明，均相对于 `models/` 目录。
+- 性能和质量数据注明测量环境与统计口径。
+- 公开文档不写本机部署配置、私有网络地址和内部工作记录。
+- 许可证与署名信息集中在 [licenses.md](licenses.md)，许可全文放在 [`../licenses/`](../licenses/)。

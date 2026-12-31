@@ -1,142 +1,142 @@
-# User interface
+# 界面说明
 
-Version 0.5.0
+版本 0.5.0
 
-## 1. Layout
+## 1. 页面结构
 
-The app has one portrait activity. From top to bottom:
+应用只有一个竖屏 Activity。从上到下依次为：
 
-1. Top bar with the screen title, a subtitle that changes by tab, and a settings button.
-2. Global language-pair control: language A on the left, a swap button in the center, language B on the right. Tapping a language opens the language picker for that slot.
-3. Content area for the selected mode.
-4. Bottom navigation with three tabs: 同传, 对话, 文本.
+1. 顶部栏：页面标题、随标签变化的副标题、设置按钮。
+2. 全局语言对控件：左侧语言 A，中间交换按钮，右侧语言 B。点击任意一侧会打开对应位置的语言选择器。
+3. 当前模式的内容区。
+4. 底部导航：同传、对话、文本三个标签。
 
-The language pair is shared by all modes. Changing it while continuous mode is running stops the session, clears conversation state, updates model requirements, and rebuilds the tab content.
+语言对由三种模式共用。同传运行中切换语言对会停止会话、清空对话状态、更新所需模型，并重建标签页内容。
 
-Screenshots of the main states are in [`docs/screenshots/`](screenshots/).
+主要状态的截图位于 [`docs/screenshots/`](screenshots/)。
 
-## 2. Continuous interpretation (同传)
+## 2. 同传
 
-Initial state: an empty-state message and a large circular microphone button at the bottom center, with a speech-output toggle to its left. A status line sits above the controls.
+初始状态：底部中间是大圆形麦克风按钮，左侧是语音播报开关，按钮上方显示状态文字；内容区显示空状态提示。
 
-Running state:
+运行状态：
 
-- The microphone button turns into a stop control with a stop icon and a pulsing ring.
-- A live card appears at the top of the transcript for the current utterance. It shows a direction badge, recognized source text, and a placeholder or completed translation.
-- When the utterance completes, the card is replaced by a conversation bubble: source text on the left and translation on the right, with language labels.
-- While a segment is being translated, synthesized or played, a 「取消本轮」 pill appears above the bottom controls. Tapping it stops the current turn; the listening session remains active.
-- The speech-output toggle controls whether translated text is synthesized and played. Turning it off keeps text output.
+- 麦克风按钮变为带停止图标的停止按钮，外圈显示脉冲环。
+- 记录区顶部出现当前话语的实时卡片，显示方向标签、已识别原文，以及译文占位或完整译文。
+- 一句话结束后，实时卡片收起为对话气泡：左侧原文，右侧译文，并带语言标签。
+- 翻译、合成或播放进行中，底部控件上方出现「取消本轮」药丸按钮。点击后结束当前轮，监听会话继续运行。
+- 语音播报开关控制是否合成并播放译文。关闭后仍显示文字。
 
-State changes exposed through content descriptions: `开始同传`, `停止同传`, `取消本轮`.
+状态变化通过无障碍描述对外暴露：`开始同传`、`停止同传`、`取消本轮`。
 
-## 3. Face-to-face conversation (面对面对话)
+## 3. 面对面对话
 
-The screen is split into two equal rounded cards separated by a narrow control strip:
+页面由两张等高的圆角卡片和中间的控制条组成：
 
-- Top card: the other person, using language B. The main text is rotated 180 degrees when the flip control is enabled so the phone can lie flat between two people.
-- Bottom card: the user, using language A.
+- 上方卡片：对方，使用语言 B。开启翻转后，主要文字旋转 180°，方便手机平放在两人之间。
+- 下方卡片：自己，使用语言 A。
 
-Each card contains a header with a side label and status dot, the main text area, a caption line, and a full-width hold button.
+每张卡片包含带侧别标签和状态点的标题栏、主要文字区、说明行和整行宽度的按住按钮。
 
-| State | Top/bottom card | Hold button |
+| 状态 | 上下卡片 | 按住按钮 |
 |---|---|---|
-| Idle | Both cards show their language and a placeholder | `按住说 <language>` on both sides |
-| Recording | Only the pressed card is highlighted; the other card is dimmed and disabled | `松开结束 · 正在听…` |
-| Slide-off cancel armed | Pressed card stays highlighted; hint changes | `松开取消` |
-| Recognizing / translating / speaking | Initiating side shows busy state; the other side is available for a new turn | Initiating side changes to `取消本轮` |
-| Finished | Source text stays on the speaker's side; translation appears on the other side | Returns to idle label |
+| 空闲 | 两侧显示各自语言和占位文字 | 两侧均为 `按住说 <语言>` |
+| 录音中 | 只有被按的一侧高亮，另一侧变淡并禁用 | `松开结束 · 正在听…` |
+| 已进入滑出取消 | 被按侧保持高亮，提示文字变化 | `松开取消` |
+| 识别、翻译或播报中 | 发起侧显示忙碌状态，另一侧可以开始新一轮 | 发起侧变为 `取消本轮` |
+| 完成 | 原文留在说话侧，译文显示在对侧 | 恢复空闲文字 |
 
-Interaction rules:
+交互规则：
 
-- `ACTION_DOWN` on a side starts capture for that side's language. `ACTION_MOVE` more than 18 dp outside the button's bounds arms cancel. `ACTION_UP` finishes capture, or cancels if the slide-off state is armed.
-- Only the pressed side can enter the active state; the opposite side is disabled while recording, so a single touch cannot activate both sides.
-- Pressing the opposite side while a round is busy starts a new round and invalidates the previous one.
-- The hint strip shows the current instruction, for example `按住说话 · 松开翻译`, `正在听… 松开结束 · 移出按钮取消`, `正在播报 · 点「取消本轮」可停止`, `已取消本轮`.
-- The screen keeps the display on while this tab is visible.
+- 在一侧执行 `ACTION_DOWN` 时按该侧语言开始采集；`ACTION_MOVE` 超出按钮边界 18 dp 后进入取消预备状态；`ACTION_UP` 时结束采集，如果已进入取消预备则直接取消。
+- 只有被按的一侧能进入激活状态；录音期间另一侧禁用，避免一次触摸同时激活两侧。
+- 一轮任务进行中按下另一侧，会开始新一轮并使旧任务失效。
+- 中间提示条显示当前操作提示，例如 `按住说话 · 松开翻译`、`正在听… 松开结束 · 移出按钮取消`、`正在播报 · 点「取消本轮」可停止`、`已取消本轮`。
+- 该标签页显示期间保持屏幕常亮。
 
-The center control strip contains a flip button (`翻转上半屏`) that toggles the 180-degree rotation of the top card.
+中间控制条包含翻转按钮（`翻转上半屏`），用于切换上方卡片的 180° 旋转。
 
-State changes exposed through content descriptions: `按住说 <language>`, `松开结束 · 正在听…`, `松开取消`, `取消本轮`, `翻转上半屏`.
+状态变化通过无障碍描述暴露：`按住说 <语言>`、`松开结束 · 正在听…`、`松开取消`、`取消本轮`、`翻转上半屏`。
 
-## 4. Text (文本)
+## 4. 文本
 
-- Direction chips: `A → B` and `B → A` based on the current pair.
-- Input card with a multiline text field.
-- Two actions: `翻译并朗读` (primary) and `仅朗读` (secondary).
-- Result card showing the translation, with a status line that includes direction and timing.
-- Speech-only mode synthesizes the entered text in the source language without translating.
+- 方向选择：根据当前语言对显示 `A → B` 和 `B → A` 两个选项。
+- 输入卡片：多行文本输入框。
+- 两个操作按钮：`翻译并朗读`（主按钮）和 `仅朗读`（次按钮）。
+- 结果卡片：显示译文，状态行同时给出方向和耗时。
+- 仅朗读模式只合成输入的原文，不进行翻译。
 
-## 5. Settings and bottom sheets
+## 5. 设置与底部弹层
 
-Both the language picker and settings use a custom bottom sheet: rounded top corners, a drag handle, scrollable content, and rows with icon, label and optional value.
+语言选择器和设置都使用自定义底部弹层：顶部圆角、拖动条、可滚动内容，每行包含图标、标题和可选的当前值。
 
-Settings rows:
+设置项：
 
-| Row | Behavior |
+| 设置项 | 行为 |
 |---|---|
-| 语言 A | Opens the language picker for slot A |
-| 语言 B | Opens the language picker for slot B |
-| 交换 A ⇄ B | Swaps the pair |
-| 语音播报 | Switch controlling synthesis and playback |
-| 语音打断播报（AEC+VAD） | Switch controlling barge-in; requires device AEC |
-| 调试：WAV 文件测试 | Opens the debug dialog |
-| 关于本地同传 | Shows the version, languages, model licenses and runtime chain |
+| 语言 A | 打开语言 A 的选择器 |
+| 语言 B | 打开语言 B 的选择器 |
+| 交换 A ⇄ B | 对调当前语言对 |
+| 语音播报 | 控制是否合成和播放 |
+| 语音打断播报（AEC+VAD） | 控制语音打断；需要设备支持回声消除 |
+| 调试：WAV 文件测试 | 打开调试弹窗 |
+| 关于本地同传 | 显示版本、支持语言、模型许可和运行链路 |
 
-### Language picker
+### 语言选择器
 
-Lists all nine languages in a fixed order: 中文, English, Oʻzbekcha, Русский, Українська, 日本語, Español, Français, Deutsch. The current selection for the target slot is marked with a check icon. Selecting a language updates both the top control and whichever tab is visible.
+按固定顺序列出九种语言：中文、English、Oʻzbekcha、Русский、Українська、日本語、Español、Français、Deutsch。当前选中项右侧显示对勾。选择后顶部语言对和当前标签页同时更新。
 
-### Debug WAV dialog
+### 调试 WAV 弹窗
 
-The dialog is scrollable and contains:
+弹窗可滚动，包含：
 
-- Two bundled samples: 内置示例中文 and 内置示例English.
-- A system file picker button (`选择手机WAV`) using `ACTION_OPEN_DOCUMENT`; the selected file is copied into the app's external files directory.
-- A list of WAV files already present in that directory.
-- A path field, a `运行文件测试` button and a result area.
-- Validation messages in the result area when the path is empty, missing, or unreadable, instead of a transient toast alone.
+- 两个内置示例：内置示例中文、内置示例English。
+- 系统文件选择按钮（`选择手机WAV`），使用 `ACTION_OPEN_DOCUMENT`，选中的文件会复制到应用外部文件目录。
+- 应用目录中已有 WAV 文件列表。
+- 路径输入框、`运行文件测试` 按钮和结果区。
+- 路径为空、不存在或无法读取时，在结果区给出明确提示，不只弹一个很快消失的提示框。
 
-A file test runs the same pipeline as continuous mode without a microphone and writes `file_test.log` plus an output WAV file. The result area shows a summary including segment count and language directions.
+文件测试不依赖麦克风，走与同传相同的处理链路，写出 `file_test.log` 和输出 WAV。结果区显示片段数、语言方向等摘要。
 
-## 6. Visual system
+## 6. 视觉规范
 
-The UI is built from code (`ui/Ui.java`) and uses the system light or dark mode.
+界面由代码构建（`ui/Ui.java`），跟随系统亮色或暗色模式。
 
-| Token | Light | Dark | Use |
+| 变量 | 亮色 | 暗色 | 用途 |
 |---|---|---|---|
-| `BG` | `#F4F6F8` | `#0B0F14` | Screen background |
-| `SURFACE` | `#FFFFFF` | `#141A22` | Cards and sheets |
-| `SURFACE_2` | `#EEF1F5` | `#1E2733` | Secondary controls and bubbles |
-| `TEXT` | `#101828` | `#F2F5F8` | Primary text |
-| `MUTED` | `#667085` | `#8B98A9` | Secondary text and captions |
-| `ACCENT` | `#0F766E` | `#2DD4BF` | Primary actions and active state |
-| `ACCENT_SOFT` | `#E0F2F0` | `#0E3B38` | Selected chips |
-| `DANGER` | `#D92D20` | `#F87171` | Cancel and stop states |
-| `DANGER_SOFT` | `#FEE4E2` | `#3A1717` | Destructive soft background |
-| `BORDER` | `#E4E7EC` | `#243041` | Card outlines |
+| `BG` | `#F4F6F8` | `#0B0F14` | 页面背景 |
+| `SURFACE` | `#FFFFFF` | `#141A22` | 卡片和弹层 |
+| `SURFACE_2` | `#EEF1F5` | `#1E2733` | 次级控件和气泡 |
+| `TEXT` | `#101828` | `#F2F5F8` | 主要文字 |
+| `MUTED` | `#667085` | `#8B98A9` | 次要文字和说明 |
+| `ACCENT` | `#0F766E` | `#2DD4BF` | 主操作和激活状态 |
+| `ACCENT_SOFT` | `#E0F2F0` | `#0E3B38` | 选中标签底色 |
+| `DANGER` | `#D92D20` | `#F87171` | 取消和停止状态 |
+| `DANGER_SOFT` | `#FEE4E2` | `#3A1717` | 危险操作浅底色 |
+| `BORDER` | `#E4E7EC` | `#243041` | 卡片描边 |
 
-Shapes: cards and sheets use 22 dp corner radii with a thin border; buttons use 16 dp; chips and circular controls use fully rounded corners. Icons are vector drawables, tinted per state. Touchable controls use ripple feedback. Typography uses the system sans-serif family with medium weight for headings and buttons.
+形状：卡片和弹层使用 22 dp 圆角和细描边；按钮使用 16 dp 圆角；标签和圆形控件使用全圆角。图标为矢量图，按状态着色。可点击控件带点击波纹。字体使用系统无衬线字体，标题和按钮使用中等字重。
 
-## 7. Accessibility and test identifiers
+## 7. 无障碍与测试标识
 
-Every actionable control has a `contentDescription` so it can be found by TalkBack and by the uiautomator test suite:
+所有可操作控件都设置了 `contentDescription`，供 TalkBack 和 uiautomator 测试定位：
 
-| Control | Description |
+| 控件 | 描述 |
 |---|---|
-| Settings button | `设置` |
-| Swap button | `交换语言` |
-| Language A / B control | `语言 A：<name>` / `语言 B：<name>` |
-| Bottom tabs | `同传`, `对话`, `文本` |
-| Microphone button | `开始同传` / `停止同传` |
-| Speech output | `语音播报` |
-| Listen cancel pill | `取消本轮` |
-| Conversation hold button | `按住说 <language>`, `松开结束 · 正在听…`, `松开取消`, `取消本轮` |
-| Flip top half | `翻转上半屏` |
-| Text actions | `翻译并朗读`, `仅朗读` |
-| Debug WAV controls | `内置示例中文`, `内置示例English`, `选择手机WAV`, `运行文件测试`, `选用 <filename>` |
+| 设置按钮 | `设置` |
+| 交换按钮 | `交换语言` |
+| 语言 A / B 控件 | `语言 A：<名称>` / `语言 B：<名称>` |
+| 底部标签 | `同传`、`对话`、`文本` |
+| 麦克风按钮 | `开始同传` / `停止同传` |
+| 语音播报 | `语音播报` |
+| 同传取消药丸 | `取消本轮` |
+| 对话按住按钮 | `按住说 <语言>`、`松开结束 · 正在听…`、`松开取消`、`取消本轮` |
+| 翻转上半屏 | `翻转上半屏` |
+| 文本操作 | `翻译并朗读`、`仅朗读` |
+| 调试 WAV 控件 | `内置示例中文`、`内置示例English`、`选择手机WAV`、`运行文件测试`、`选用 <文件名>` |
 
-The listen microphone button uses a frame layout with a 76 dp visual circle so the pulse ring can animate outside the button without affecting layout size. System animation scale changes do not affect functional state because all state changes are driven by pipeline callbacks rather than animation completion.
+同传麦克风按钮使用 FrameLayout 包住 76 dp 的视觉圆，脉冲环可以画到圆外而不影响布局尺寸。功能状态由管线回调驱动，不依赖动画结束事件，因此修改系统动画缩放不会改变状态流转。
 
-## 8. Keyboard and back behavior
+## 8. 键盘与返回行为
 
-The activity is single-top and portrait-only. Text input uses the system keyboard. Dismissing a bottom sheet or dialog returns to the same tab and preserves the current language pair and switches. Leaving the app stops or backgrounds the service according to Android foreground service rules.
+Activity 为 singleTop，固定竖屏。文字输入使用系统键盘。关闭底部弹层或对话框后回到原标签页，语言对和开关状态保持不变。切到后台时，服务按 Android 前台服务规则继续或停止。

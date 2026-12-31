@@ -1,40 +1,40 @@
 # LocalInterp
 
-Offline speech-to-speech interpreter for Android. Nine languages are included in the APK, all recognition, translation and synthesis run on the device, and the app requests no network permission.
+Android 离线语音同传应用。九种语言全部内置在 APK 中，语音识别、翻译和语音合成都在本机完成，应用不申请网络权限。
 
-`AudioRecord 16 kHz -> Silero VAD -> LanguageGate -> TinyASR -> OPUS-MT / HPLT ONNX -> Piper TTS -> AudioTrack`
+`AudioRecord 16 kHz → Silero VAD → LanguageGate → TinyASR → OPUS-MT / HPLT ONNX → Piper TTS → AudioTrack`
 
-## Features
+## 功能
 
-- Nine languages: 中文, English, Oʻzbekcha, Русский, Українська, 日本語, Español, Français, Deutsch.
-- Three modes: continuous interpretation (同传), face-to-face push-to-talk (面对面对话), and text translation or speech (文本).
-- Bidirectional automatic detection in continuous mode: speaking A translates to B and speaking B translates to A. A second-pass script and word-timing coverage check corrects wrong first-pass language decisions.
-- Translation between any two languages: 16 dedicated bilingual ONNX models around English, with beam search width 4. Non-English pairs pivot through English using dedicated models on both legs. The 72-direction benchmark averages 88.0 chrF.
-- Half-duplex audio: microphone input is ignored during translation, synthesis, playback and a 400 ms tail. Optional barge-in is available only when acoustic echo cancellation is enabled on the device.
-- Progressive output: source text appears first, then the translation, then audio synthesis and playback start. Each stage can be cancelled.
-- On-demand model extraction: only the models needed for the active language pair are extracted from the APK and loaded into memory.
-- Light and dark themes, content descriptions on all controls.
+- 九种语言：中文、English、Oʻzbekcha（乌兹别克语）、Русский、Українська、日本語、Español、Français、Deutsch。
+- 三种模式：同传收听、面对面对话、文本翻译与朗读。
+- 同传双向自动识别：说 A 自动译成 B，说 B 自动译成 A。第一轮语种判断出错时，用脚本校验和词时间覆盖率做第二轮仲裁。
+- 任意两种语言互译：围绕英语配置 16 个专用双语 ONNX 模型，统一使用宽度为 4 的 beam 搜索；非英语语言之间经英语中转，两段都使用专用模型。72 个翻译方向的 chrF 平均分为 88.0。
+- 半双工音频：翻译、合成、播放期间以及播放结束后 400 ms 内，麦克风输入不进入识别。只有设备启用了回声消除（AEC）时才开放语音打断。
+- 渐进式输出：先显示识别原文，再显示译文，随后才开始合成与播放；每个阶段都可以取消。
+- 模型按需解压：只解压当前语言对需要的模型，切换语言对时释放不用的模型。
+- 支持亮色和暗色主题，所有可操作控件都带无障碍描述。
 
-## Screenshots
+## 界面截图
 
 | 同传 | 同传运行中 | 面对面对话 | 按住说话 | 松开后结果 | 文本 |
 |---|---|---|---|---|---|
-| ![listen](docs/screenshots/main_listen.png) | ![running](docs/screenshots/main_listen_running.png) | ![talk](docs/screenshots/main_talk.png) | ![talk hold](docs/screenshots/main_talk_holding.png) | ![talk result](docs/screenshots/main_talk_result.png) | ![text](docs/screenshots/main_read.png) |
+| ![同传](docs/screenshots/main_listen.png) | ![同传运行中](docs/screenshots/main_listen_running.png) | ![面对面对话](docs/screenshots/main_talk.png) | ![按住说话](docs/screenshots/main_talk_holding.png) | ![松开后结果](docs/screenshots/main_talk_result.png) | ![文本](docs/screenshots/main_read.png) |
 
 | 暗色同传 | 暗色对话 | 对话倒置 | 语言选择 | 设置 |
 |---|---|---|---|---|
-| ![listen dark](docs/screenshots/main_listen_dark.png) | ![talk dark](docs/screenshots/main_talk_dark.png) | ![talk flip](docs/screenshots/talk_flip_dark.png) | ![language](docs/screenshots/language_picker.png) | ![settings](docs/screenshots/settings_sheet.png) |
+| ![暗色同传](docs/screenshots/main_listen_dark.png) | ![暗色对话](docs/screenshots/main_talk_dark.png) | ![对话倒置](docs/screenshots/talk_flip_dark.png) | ![语言选择](docs/screenshots/language_picker.png) | ![设置](docs/screenshots/settings_sheet.png) |
 
-## Download
+## 下载
 
-The arm64-v8a APK for version 0.5.0 is published on the [GitHub Releases page](https://github.com/shixiuhai/LocalInterp/releases/latest).
+0.5.0 版本的 arm64-v8a APK 发布在 [GitHub Releases 页面](https://github.com/shixiuhai/LocalInterp/releases/latest)。
 
-- Android 8.0 or later, arm64-v8a.
-- APK size: 2,449,723,616 bytes (2.28 GiB).
-- SHA-256: `6a7f41d635ca6d1101d1ced3f63f44fa6721c9734fd037e476f7eb3c98a664bf`.
-- Reserve about 4 GB of free storage: the APK plus 349 to 728 MiB of extracted models for the first language pair. Models for other pairs are extracted when needed.
+- 系统要求：Android 8.0 及以上，arm64-v8a。
+- APK 大小：2,449,723,616 字节（2.28 GiB）。
+- SHA-256：`6a7f41d635ca6d1101d1ced3f63f44fa6721c9734fd037e476f7eb3c98a664bf`。
+- 首次安装建议预留约 4 GB 空间：APK 本身加上首个语言对解压出的 349 至 728 MiB 模型。其他语言对的模型在首次使用时解压。
 
-GitHub limits a release asset to 2 GiB. The APK is therefore published as two parts:
+GitHub 单个发布附件上限为 2 GiB，因此 APK 分成两段发布：
 
 ```bash
 cat localinterp-0.5.0-arm64-v8a.apk.part1 localinterp-0.5.0-arm64-v8a.apk.part2 > localinterp-0.5.0-arm64-v8a.apk
@@ -42,67 +42,67 @@ sha256sum localinterp-0.5.0-arm64-v8a.apk
 # 6a7f41d635ca6d1101d1ced3f63f44fa6721c9734fd037e476f7eb3c98a664bf
 ```
 
-## Getting started
+## 快速开始
 
-1. Select the language pair in the top bar. The default is 中文 and English; all nine languages are available from the bottom sheet. The swap button exchanges A and B. The pair applies to all modes and is saved.
-2. **同传**: tap the round microphone button. Speak in either language of the pair; the app detects which one was spoken and translates and speaks the other. Results appear as source and translation bubbles. The cancel pill stops the current turn without ending the session. On devices with working acoustic echo cancellation, speech during playback can interrupt it.
-3. **面对面对话**: place the phone between two people. The top half belongs to the other person (language B) and can be rotated 180 degrees; the bottom half belongs to you (language A). Hold your side's button to record, and release to recognize, translate, display and speak. The speaker's side shows the recognized text first, followed by the translation on the other side. Slide your finger off the button to cancel a recording; while a round is processing, the active side's button becomes a cancel button. The other side can start a new round at any time.
-4. **文本**: choose A to B or B to A, enter text, then use 翻译并朗读 or 仅朗读.
-5. **Settings**: language A and B, swap, speech output, barge-in, debug WAV test, and the about dialog. The debug WAV test includes built-in Chinese and English samples, a system file picker, and existing WAV files in the app directory.
+1. 在顶部语言对栏选择两种语言。默认是中文和 English，九种语言都能从底部弹层选择；中间的交换按钮用于对调 A 和 B。语言对由三种模式共用，并会保存到本地。
+2. **同传**：点击底部圆形麦克风开始。说话时任选语言对中的一种，应用自动判断语种，翻译并朗读另一种语言。结果以原文和译文气泡显示。点击「取消本轮」只结束当前这一轮，会话继续监听。设备支持回声消除时，播放期间说话可以打断播报。
+3. **面对面对话**：把手机放在两个人中间。上半屏属于对方（语言 B），可以旋转 180°；下半屏属于自己（语言 A）。按住自己一侧的按钮开始录音，松开后依次识别、翻译、上屏和朗读。说话侧先显示识别原文，另一侧再显示译文。录音时手指滑出按钮即可取消；识别、翻译或播报进行中，发起侧按钮变成「取消本轮」。另一侧可以随时按下开始新一轮。
+4. **文本**：选择 A → B 或 B → A，输入文字，然后点击「翻译并朗读」或「仅朗读」。
+5. **设置**：可修改语言 A、语言 B、交换语言对、开关语音播报、开关语音打断、运行调试 WAV 测试、查看关于信息。调试 WAV 测试内置中文和英文示例，也支持系统文件选择和读取应用目录中已有的 WAV 文件。
 
-## Technology
+## 技术栈与模型
 
-| Stage | Component | Runtime | Notes |
+| 环节 | 组件 | 运行库 | 说明 |
 |---|---|---|---|
-| Voice activity | Silero VAD (`silero_vad.onnx`) | ONNX Runtime Java 1.32.0 | 64-sample context plus 512-sample window, state tensor `[2,1,128]`, threshold 0.5 |
-| Language identification | tinylid (`tinylid.bin`) and `tinypar.tpar` | TinyASR C API through JNI | 4-bit Whisper-tiny encoder, attention pooling; restricted to the active pair |
-| Speech recognition | TinyASR: `zh`, `en-ru-uk`, `uz`, `ja`, `en-es-it-pt`, `fr-de` | TinyASR Rust library through JNI | Streaming partial, commit, replace and EOU events with word timestamps |
-| Machine translation | 16 int8 ONNX directions: `zh-en/en-zh`, `uz-en/en-uz` (HPLT), `ja-en/en-ja`, `fr-en/en-fr`, `es-en/en-es`, `de-en/en-de`, `ru-en/en-ru`, `uk-en/en-uk` | ONNX Runtime Java | Beam width 4, length-normalized; contraction expansion; phrase corrections for en-ja, en-uz and uz-en |
-| Speech synthesis | Piper VITS int8, 9 voices, `espeak-ng-data`; Chinese uses pinyin lexicon and rule FSTs | sherpa-onnx 1.13.8 | 22.05 kHz |
-| Audio I/O | `AudioRecord` 16 kHz mono, `AudioTrack` | Android framework | 200 ms chunks (100 ms in push-to-talk), AudioFocus, echo guard |
+| 人声检测 | Silero VAD（`silero_vad.onnx`） | ONNX Runtime Java 1.32.0 | 64 样本上下文加 512 样本窗口，状态张量 `[2,1,128]`，阈值 0.5 |
+| 语种识别 | tinylid（`tinylid.bin`）和 `tinypar.tpar` | 通过 JNI 调用 TinyASR C 接口 | 4-bit Whisper-tiny 编码器加注意力池化，只在当前语言对的两个候选里判断 |
+| 语音识别 | TinyASR 六个语言包：`zh`、`en-ru-uk`、`uz`、`ja`、`en-es-it-pt`、`fr-de` | 通过 JNI 调用 TinyASR Rust 库 | 流式输出 partial、commit、replace、eou 事件，词级时间戳 |
+| 机器翻译 | 16 个 int8 ONNX 方向：`zh-en/en-zh`、`uz-en/en-uz`（HPLT）、`ja-en/en-ja`、`fr-en/en-fr`、`es-en/en-es`、`de-en/en-de`、`ru-en/en-ru`、`uk-en/en-uk` | ONNX Runtime Java | beam 宽度 4，长度归一化；展开英文缩写；为 en→ja、en→uz、uz→en 提供口语短语校正 |
+| 语音合成 | Piper VITS int8，九个音色加 `espeak-ng-data`；中文使用拼音词典和规则 FST | sherpa-onnx 1.13.8 | 22.05 kHz |
+| 音频输入输出 | `AudioRecord` 16 kHz 单声道、`AudioTrack` | Android 框架 | 同传 200 ms 一块，按住说话 100 ms 一块；AudioFocus 和回声保护 |
 
-Models are packaged as 443 files totaling 2,311.4 MiB uncompressed. `manifest.json` version 2 groups them into `shared`, `asr:<pack>`, `tts:<lang>` and `mt:<direction>`; only the groups required by the active pair are extracted and SHA-256 verified.
+模型共 443 个文件，解压后合计 2,311.4 MiB。`manifest.json` 第 2 版把它们分成 `shared`、`asr:<pack>`、`tts:<lang>`、`mt:<direction>` 四类；应用只解压当前语言对需要的分组，并在解压后校验大小和 SHA-256。
 
-See [docs/models.md](docs/models.md) for files, sizes, sources and the translation quality measurement.
+文件清单、大小、来源和翻译质量评测方法见 [docs/models.md](docs/models.md)。
 
-## Documentation
+## 文档
 
-| Document | Contents |
+| 文档 | 内容 |
 |---|---|
-| [docs/README.md](docs/README.md) | Documentation map and conventions |
-| [docs/requirements.md](docs/requirements.md) | Product requirements and implementation traceability |
-| [docs/architecture.md](docs/architecture.md) | Pipeline, language arbitration, half-duplex control, push-to-talk, translation, synthesis, threading |
-| [docs/ui.md](docs/ui.md) | Screens, interaction states, visual tokens, accessibility labels |
-| [docs/models.md](docs/models.md) | Model inventory, sizes, sources, routing, quality results |
-| [docs/build.md](docs/build.md) | Build from source, native library, model preparation, signing, release packaging |
-| [docs/testing.md](docs/testing.md) | Test layers, commands, coverage and measured results |
-| [docs/licenses.md](docs/licenses.md) | Project license and third-party licenses and attribution |
+| [docs/README.md](docs/README.md) | 文档地图和编写约定 |
+| [docs/requirements.md](docs/requirements.md) | 产品需求、实现位置和验证方式对照 |
+| [docs/architecture.md](docs/architecture.md) | 处理链路、语种仲裁、半双工控制、按住说话、翻译、合成和线程模型 |
+| [docs/ui.md](docs/ui.md) | 页面结构、交互状态、视觉规范和控件无障碍描述 |
+| [docs/models.md](docs/models.md) | 模型清单、体积、来源、翻译路由、解码策略和质量评测结果 |
+| [docs/build.md](docs/build.md) | 源码构建、原生库、模型准备、签名和发布分包 |
+| [docs/testing.md](docs/testing.md) | 测试分层、运行命令、用例覆盖和实测数据 |
+| [docs/licenses.md](docs/licenses.md) | 项目许可、第三方模型和运行库许可及署名 |
 
-## Repository layout
+## 仓库结构
 
 ```
 app/src/main/java/com/shixiuhai/localinterp/
-  MainActivity.java        programmatic UI
-  Pipeline.java            audio, ASR, MT/TTS workers, AsrStream, push-to-talk, cancellation
-  InterpreterService.java  foreground service
-  ModelStore.java          manifest v2 extraction and validation
-  core/                    Langs, LanguageGate, ScriptCheck, LangArbiter, Vad, Segment
-  asr/                     TinyASR JNI wrapper and event model
-  mt/                      MtEngine, Tokenizer
+  MainActivity.java        程序化界面
+  Pipeline.java            音频、识别、翻译和合成线程，AsrStream，按住说话，取消逻辑
+  InterpreterService.java  前台服务
+  ModelStore.java          manifest v2 模型解压与校验
+  core/                    Langs、LanguageGate、ScriptCheck、LangArbiter、Vad、Segment
+  asr/                     TinyASR JNI 封装和事件解析
+  mt/                      MtEngine、Tokenizer
   tts/                     TtsEngine
-  audio/                   AudioPlayer, WavUtils
-  ui/                      Ui theme helpers
-native/tinyasr_jni.c       JNI bridge
-scripts/                   third-party fetch, native build, asset manifest, model conversion, APK build
-tests/                     JVM, emulator and UI tests, fixtures, MT benchmark
-docs/                      product and engineering documentation
-licenses/                  third-party license texts
-third_party/tinyasr_src/   TinyASR source (Apache-2.0)
+  audio/                   AudioPlayer、WavUtils
+  ui/                      主题与绘制辅助
+native/tinyasr_jni.c       JNI 桥接
+scripts/                   第三方依赖下载、原生库构建、资源清单、模型转换、APK 构建
+tests/                     JVM 单测、模拟器端到端测试、UI 测试、测试音频、翻译评测
+docs/                      产品与工程文档
+licenses/                  第三方许可全文
+third_party/tinyasr_src/   TinyASR 源码（Apache-2.0）
 ```
 
-## Build and test
+## 构建与测试
 
-Prerequisites: JDK 17, Android SDK build-tools 36.0.0, platform android-34, NDK r28 for native rebuilds, and Python 3 with Pillow, numpy, onnx, onnxruntime and soundfile for model preparation.
+依赖：JDK 17、Android SDK build-tools 36.0.0、platform android-34；重新编译原生库还需要 NDK r28；模型准备需要 Python 3 以及 Pillow、numpy、onnx、onnxruntime、soundfile。
 
 ```bash
 bash scripts/fetch_third_party.sh
@@ -117,16 +117,16 @@ python3 tests/run_ui_tests.py
 python3 tests/tts_roundtrip.py
 ```
 
-Version 0.5.0 results: 36 JVM unit tests, 28 emulator end-to-end tests and 25 UI interaction tests pass. See [docs/build.md](docs/build.md) and [docs/testing.md](docs/testing.md).
+0.5.0 的测试结果：36 个 JVM 单元测试、28 个模拟器端到端用例和 25 个 UI 交互用例全部通过。详见 [docs/build.md](docs/build.md) 和 [docs/testing.md](docs/testing.md)。
 
-## Known limitations
+## 已知限制
 
-- Japanese TTS uses the espeak frontend in sherpa-onnx 1.13.8 and has low back-recognition accuracy on kanji sentences (CER 1.0). Japanese translation output is correct.
-- The universal APK is 2.28 GiB because all languages and 16 translation directions are bundled; only the active pair is extracted at runtime.
-- Uzbek long-form translation quality is bounded by the HPLT model. Common conversational phrases are covered by explicit corrections.
-- Acoustic echo cancellation, barge-in and real microphone or speaker behavior depend on device audio hardware and have not been verified on physical devices in this repository.
-- Translation decoders do not use a KV cache. No conversation history is persisted, and there is no rolling partial-sentence translation.
+- 日语 TTS 使用 sherpa-onnx 1.13.8 的 espeak 前端，遇到含汉字的句子时可懂度很差，回识别 CER 为 1.0；日语翻译文本本身正确。
+- 通用 APK 为 2.28 GiB，因为内置了全部九种语言和 16 个翻译方向；运行时只解压当前语言对。
+- 乌兹别克语长句翻译质量受 HPLT 模型能力限制，常用口语由短语表补充。
+- 回声消除、语音打断以及真实麦克风和扬声器表现依赖设备音频硬件，本仓库只在模拟器上验证了状态机和回归路径。
+- 翻译解码器没有使用 KV cache；应用不保存历史对话，也不支持滚动句子的实时翻译。
 
-## License
+## 许可证
 
-The source code is licensed under the [MIT License](LICENSE). Third-party models, voices and runtimes retain their own licenses; see [docs/licenses.md](docs/licenses.md) and the license texts in [`licenses/`](licenses/).
+源码使用 [MIT 许可证](LICENSE)。第三方模型、音色和运行库保留各自许可，详见 [docs/licenses.md](docs/licenses.md) 以及 [`licenses/`](licenses/) 中的许可全文。

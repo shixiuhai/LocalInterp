@@ -1,221 +1,221 @@
-# Architecture
+# 架构设计
 
-This document describes the design of LocalInterp 0.5.0: how audio moves through the app, where language decisions are made, how the three modes differ, and how resources and threads are managed.
+本文档说明 LocalInterp 0.5.0 的设计：音频如何在应用中流动，语种判断在哪里完成，三种模式有什么区别，以及线程和模型资源如何管理。
 
-## 1. System overview
+## 1. 系统总览
 
-The app is a single Android process with one `Activity` (`MainActivity`) and one foreground `Service` (`InterpreterService`). All recognition, translation and synthesis run on the device using models stored inside the APK.
+应用是一个 Android 进程，包含一个 `Activity`（`MainActivity`）和一个前台 `Service`（`InterpreterService`）。识别、翻译和合成都使用 APK 内置模型在本机完成。
 
 ```
-AudioRecord (16 kHz, mono, PCM16)
-  -> Silero VAD
-  -> LanguageGate
-  -> TinyASR streaming session
-  -> LangArbiter (replay with the other language pack when needed)
-  -> MtEngine (ONNX Runtime Java)
-  -> TtsEngine (sherpa-onnx, Piper VITS int8)
-  -> AudioTrack
+AudioRecord（16 kHz，单声道，PCM16）
+  → Silero VAD
+  → LanguageGate
+  → TinyASR 流式会话
+  → LangArbiter（需要时用另一种语言包重放）
+  → MtEngine（ONNX Runtime Java）
+  → TtsEngine（sherpa-onnx，Piper VITS int8）
+  → AudioTrack
 ```
 
-The same pipeline serves all three modes. They differ in how the source language and utterance boundaries are chosen:
+三种模式共用同一条处理链路，区别在于源语言的确定方式和话语边界：
 
-| Mode | Source language | Utterance boundaries | Playback |
+| 模式 | 源语言 | 话语边界 | 播放 |
 |---|---|---|---|
-| Continuous interpretation (同传) | Automatic, restricted to the selected pair A/B | VAD, end-of-utterance model, silence and length limits | Half-duplex with echo guard; optional AEC-gated barge-in |
-| Face-to-face conversation (面对面对话) | Fixed by the pressed side | Button press starts capture; release ends it; VAD trims silence | The microphone is closed before synthesis and playback |
-| Text (文本) | Explicit A to B or B to A | None | Optional, on a worker thread |
+| 同传收听 | 自动判断，只在当前语言对 A/B 中选择 | VAD、句末模型、静音时长和长度限制 | 半双工加回声保护；可选 AEC 门控的语音打断 |
+| 面对面对话 | 由按下的按钮侧固定 | 按下开始采集，松开结束；VAD 裁剪首尾静音 | 合成和播放前麦克风已经关闭 |
+| 文本 | 明确指定 A 到 B 或 B 到 A | 无 | 可选，在工作线程执行 |
 
-## 2. Source layout
+## 2. 源码结构
 
-| Path | Contents |
+| 路径 | 内容 |
 |---|---|
-| `app/src/main/java/com/shixiuhai/localinterp/MainActivity.java` | UI construction, touch handling, state rendering, language picker, settings sheet, debug WAV dialog, test entry points |
-| `app/src/main/java/com/shixiuhai/localinterp/Pipeline.java` | Capture, ASR, translation, synthesis and playback workers; `AsrStream`; half-duplex state; cancellation; test runners |
-| `app/src/main/java/com/shixiuhai/localinterp/InterpreterService.java` | Foreground service with microphone and media playback types, plus a stop action in the notification |
-| `app/src/main/java/com/shixiuhai/localinterp/ModelStore.java` | Reads `manifest.json`, plans per-pair extraction, validates size and SHA-256 |
-| `core/` | `Langs` (language registry and routing), `LanguageGate`, `ScriptCheck`, `LangArbiter`, `Vad`, `Segment` |
-| `asr/` | TinyASR JNI wrapper, model/session loading, event parsing |
-| `mt/` | `MtEngine` (model cache, beam search, pivot, text normalization), `Tokenizer` |
-| `tts/` | `TtsEngine` (sherpa-onnx `OfflineTts` per voice) |
-| `audio/` | `AudioPlayer` (AudioFocus, cancellation, completion callback), `WavUtils` |
-| `ui/` | Light/dark palette, drawables, typography and icons |
-| `native/tinyasr_jni.c` | JNI bridge to TinyASR and tinylid |
-| `scripts/` | Third-party fetch, native build, asset manifest, model conversion, APK build |
-| `tests/` | JVM unit tests, emulator end-to-end tests, UI tests, fixtures, MT benchmark corpus and scorer |
+| `app/src/main/java/com/shixiuhai/localinterp/MainActivity.java` | 界面构建、触摸处理、状态显示、语言选择、设置弹层、调试 WAV 弹窗、测试入口 |
+| `app/src/main/java/com/shixiuhai/localinterp/Pipeline.java` | 采集、识别、翻译、合成、播放线程；`AsrStream`；半双工状态；取消逻辑；测试运行器 |
+| `app/src/main/java/com/shixiuhai/localinterp/InterpreterService.java` | 前台服务，声明麦克风和媒体播放类型，通知中带停止操作 |
+| `app/src/main/java/com/shixiuhai/localinterp/ModelStore.java` | 读取 `manifest.json`，计算语言对需要的文件，解压并校验大小和 SHA-256 |
+| `core/` | `Langs`（语言注册与路由）、`LanguageGate`、`ScriptCheck`、`LangArbiter`、`Vad`、`Segment` |
+| `asr/` | TinyASR JNI 封装、模型和会话加载、事件解析 |
+| `mt/` | `MtEngine`（模型缓存、beam 搜索、中转、文本规范化）、`Tokenizer` |
+| `tts/` | `TtsEngine`（每个音色一个 sherpa-onnx `OfflineTts`） |
+| `audio/` | `AudioPlayer`（音频焦点、取消、完成回调）、`WavUtils` |
+| `ui/` | 亮暗色主题、图形、字体和图标 |
+| `native/tinyasr_jni.c` | TinyASR 和 tinylid 的 JNI 桥接 |
+| `scripts/` | 第三方依赖下载、原生库构建、资源清单、模型转换、APK 构建 |
+| `tests/` | JVM 单测、模拟器端到端测试、UI 测试、测试音频、翻译评测语料和评分脚本 |
 
-## 3. Audio capture and voice activity detection
+## 3. 音频采集与人声检测
 
-Continuous capture uses `AudioRecord` with `VOICE_RECOGNITION`, 16 kHz, mono, PCM16, and a buffer of at least two seconds. Audio is processed in 200 ms blocks (3200 samples). `AcousticEchoCanceler` is created from the audio session and enabled when the device provides it; its availability is recorded in `aecEnabled`.
+同传采集使用 `AudioRecord`，参数为 `VOICE_RECOGNITION`、16 kHz、单声道、PCM16，缓冲区不少于两秒。音频按 200 ms 一块处理，每块 3200 个样本。创建录音会话后尝试启用 `AcousticEchoCanceler`，设备是否支持记录在 `aecEnabled` 中。
 
-`core/Vad` runs Silero VAD through ONNX Runtime. Each inference consumes 64 samples of retained context followed by a 512-sample window, together with the persistent state tensor (`[2, 1, 128]`) and the sample-rate scalar. A block is treated as speech when the maximum probability is at least 0.5.
+`core/Vad` 通过 ONNX Runtime 运行 Silero VAD。每次推理输入 64 个样本的保留上下文加 512 个样本的新窗口，同时传入持久状态张量（`[2, 1, 128]`）和采样率标量。一个块的最大语音概率不低于 0.5 时视为语音。
 
-The capture queue holds 64 blocks. If the consumer falls behind, new blocks are dropped rather than blocking the audio thread.
+采集队列容量为 64 块。消费速度跟不上时，新块直接丢弃，不阻塞音频线程。
 
-## 4. Language selection and arbitration
+## 4. 语种判断与仲裁
 
-Continuous mode must decide between the two languages of the global pair. This is done in two stages.
+同传模式要在全局语言对的两个语言之间选择。判断分两步完成。
 
 ### 4.1 LanguageGate
 
-`LanguageGate` buffers incoming audio while the session is idle and collects VAD speech decisions. A decision is made when one of these conditions is met:
+会话空闲时，`LanguageGate` 缓存输入音频，同时收集 VAD 的语音判断。满足以下任一条件时触发判断：
 
-- at least 1.0 s of speech has been buffered;
-- a pause follows at least 150 ms of speech;
-- 2.5 s have elapsed.
+- 已缓存至少 1.0 秒语音；
+- 至少 150 ms 语音之后出现停顿；
+- 已经过去 2.5 秒。
 
-`tinylid` is evaluated only for the two candidates A and B. A language is accepted when its probability is at least 0.30, or when it is at least 0.05 and the other candidate is below 0.75 times that value. Short utterances (150–450 ms of speech) still go through LID with a stricter rule (at least 0.10 and the same 0.75 ratio); otherwise the gate falls back to the previous language or the default language A. The decision records an `uncertain` flag when it is a fallback or the winning probability is below 0.60.
+tinylid 只评估当前语言对的两个候选 A 和 B。某语言概率不低于 0.30，或者不低于 0.05 且另一候选低于它的 0.75 倍时，接受该语言。短话语（语音时长 150 至 450 ms）同样送进语种识别，但采用更严格的条件（概率至少 0.10，且保持 0.75 的比例）；否则回退到上一句语言或默认语言 A。回退、或者胜出概率低于 0.60 时，记录 `uncertain` 标记。
 
-The buffered audio is passed to the first TinyASR session so no speech is lost while the decision is made.
+缓存的音频会一并送入第一个 TinyASR 会话，判断语种期间不会丢失开头语音。
 
-### 4.2 Streaming session and replay
+### 4.2 流式会话与重放
 
-`Pipeline.AsrStream` owns the TinyASR session. TinyASR emits partial, commit, replace and end-of-utterance events; the stream tracks committed text, partial text and the latest word end time. A session ends when any of the following occurs:
+`Pipeline.AsrStream` 管理 TinyASR 会话。TinyASR 发出 partial、commit、replace 和句末事件，流式对象维护已确认文本、临时文本和最新的词结束时间。满足以下任一条件时会话结束：
 
-- EOU probability exceeds 0.5;
-- silence reaches 0.9 s for Chinese or 1.2 s for other languages after text exists;
-- committed text reaches 120 characters;
-- the session reaches 8 s with text;
-- 3.5 s pass with no text;
-- the stream is flushed on stop.
+- 句末概率大于 0.5；
+- 有文本后静音达到 0.9 秒（中文）或 1.2 秒（其他语言）；
+- 已确认文本达到 120 个字符；
+- 有文本且会话达到 8 秒；
+- 3.5 秒内没有任何文本；
+- 停止时刷新流。
 
-Up to 15 s of utterance audio is retained. Word-timing coverage is defined as the last word end time divided by the utterance duration. Correct recognition typically covers 0.7–0.95 of the utterance, while a wrong language pack usually produces a short hallucination with coverage below 0.3.
+每句话最多保留 15 秒音频。词时间覆盖率的定义是：最后一个词的结束时间除以整段话语的时长。正确识别的覆盖率通常在 0.7 至 0.95，错误语言包往往只识别出开头一点内容，覆盖率低于 0.3。
 
-When the primary result is empty, fails the script check, has coverage below 0.45, or came from an uncertain gate decision, the buffered utterance is transcribed again with a fresh session in the other language pack. `LangArbiter` then chooses between the two results:
+当首轮结果为空、脚本校验不通过、覆盖率低于 0.45，或者语种判断不确定时，把缓存的音频用另一种语言包重新建会话识别一次。随后由 `LangArbiter` 在两个结果中选择：
 
-1. If one result is empty, use the other.
-2. If only one result matches the expected script, use that result.
-3. If neither matches, use the higher coverage.
-4. If both match, switch to the alternate only when its coverage exceeds the primary by at least 0.15.
+1. 一方为空，取另一方；
+2. 只有一方符合预期文字脚本，取该方；
+3. 双方都不符合脚本，取覆盖率较高的一方；
+4. 双方都符合脚本，只有候选覆盖率比首选高出至少 0.15 时才切换。
 
-The selected language is written back to the gate as the previous language. Text length is intentionally not used as a selection criterion. All session fields are reset in `finally` blocks, including on exceptions and flush errors.
+最终选定的语言会写回门控，作为下一句的上一句语言。仲裁过程不使用文本长度。所有会话字段都在 `finally` 中复位，包括异常和刷新失败的情况。
 
-`ScriptCheck` defines the expected script per language: Han characters for Chinese; Han and kana for Japanese; Cyrillic for Russian and Ukrainian; Latin or Cyrillic for Uzbek; Latin for the remaining languages. Numerals are accepted in every script.
+`ScriptCheck` 定义各语言的预期文字：中文为汉字；日语为汉字和假名；俄语和乌克兰语为西里尔字母；乌兹别克语接受拉丁字母或西里尔字母；其余语言为拉丁字母。数字在任何脚本下都视为合法。
 
-## 5. Half-duplex playback and barge-in
+## 5. 半双工播放与语音打断
 
-Playback and recognition do not run at the same time by default.
+默认情况下，播放和识别不会同时进行。
 
-- When `AsrStream` finishes a segment, the ASR loop sets `muteMic`, clears the capture queue and queues the segment for translation and synthesis.
-- While `muteMic` is set, captured blocks are discarded. The microphone stays closed while translated segments remain queued, and for 400 ms after playback finishes.
-- Before playback starts, the capture queue is cleared again.
+- `AsrStream` 生成片段时，识别线程置 `muteMic`，清空采集队列，并把片段交给翻译和合成队列。
+- `muteMic` 为真时，采集到的块直接丢弃。翻译队列里还有内容时麦克风保持关闭，播放结束后再保持 400 ms。
+- 播放开始前会再次清空采集队列。
 
-Barge-in is opt-in and requires a working AEC. `maybeBargeIn` runs on a separate VAD instance while the microphone is muted and TTS is playing. It skips the first block, maintains an exponential moving average of the echo energy, and triggers only after two consecutive 200 ms blocks with VAD at least 0.80 and RMS at least `max(0.055, baseline * 2.2)`. When it triggers, playback stops, queues are cleared, a 320 ms guard is applied, and the buffered audio is not fed back into recognition.
+语音打断默认关闭，且要求回声消除可用。`maybeBargeIn` 在麦克风被静音、TTS 正在播放时使用独立的 VAD 实例。它跳过第一个块，维护回声能量的指数移动平均，只有连续两个 200 ms 块同时满足 VAD 不低于 0.80、RMS 不低于 `max(0.055, 基线 × 2.2)` 才触发。触发后停止播放、清空队列、增加 320 ms 保护时间，并且不会把缓存音频送回识别。
 
-## 6. Cancellation and generations
+## 6. 取消与代际号
 
-Every listen turn has a generation number (`listenTurnGen`) and every push-to-talk round has one (`pttGeneration`). Starting a new turn or round increments the corresponding value.
+每个同传轮次有一个代际号 `listenTurnGen`，每轮按住说话有一个代际号 `pttGeneration`。开始新一轮或新回合时，对应的代际号递增。
 
-`deliverSegment` checks the generation after recognition, after translation, after synthesis and before posting or playing a segment. A cancelled turn therefore stops before any further model work, UI update or playback. `cancelCurrentTurn` clears the translation queue, stops playback, re-enables the microphone after a 300 ms guard, and leaves the session running. `AudioPlayer` uses a per-playback cancel token; its completion callback runs in `finally` so waiting workers are released on cancellation or error.
+`deliverSegment` 在识别后、翻译后、合成后、提交和播放前各检查一次代际号。被取消的轮次不会继续做模型计算，也不会更新界面或播放。`cancelCurrentTurn` 清空翻译队列，停止播放，经过 300 ms 保护后重新打开麦克风，同传会话本身保持运行。`AudioPlayer` 每次播放使用独立的取消令牌，完成回调在 `finally` 中执行，因此取消或异常时等待的线程都能被唤醒。
 
-## 7. Push-to-talk
+## 7. 按住说话
 
-The conversation screen is split into two halves: the top half belongs to the other speaker (language B) and can be rotated 180 degrees; the bottom half belongs to the user (language A).
+对话页分为上下两半：上半屏属于对方（语言 B），可以旋转 180°；下半屏属于自己（语言 A）。
 
-Pressing a side's button calls `startPushToTalk(srcLang)`:
+按下某一侧按钮时调用 `startPushToTalk(srcLang)`：
 
-- any continuous session and current playback are stopped;
-- `pttGeneration` is incremented and `pttHolding` becomes true;
-- a capture thread records 100 ms chunks with AEC when available;
-- VAD marks the first and last voiced chunks.
+- 停止正在运行的同传会话和当前播放；
+- 递增 `pttGeneration`，把 `pttHolding` 置为真；
+- 启动采集线程，每 100 ms 一块，设备支持时启用回声消除；
+- 用 VAD 标记第一块和最后一块有声音的音频。
 
-Releasing calls `finishPushToTalk()`. The capture loop trims the recording to the voiced range and enqueues a job if at least 100 ms of speech was detected; otherwise it reports that no speech was heard. Capture stops automatically after 30 s.
+松开时调用 `finishPushToTalk()`。采集线程只保留有声区间；语音不足 100 ms 时提示没有听到声音，否则生成任务进入队列。单次录音最长 30 秒，超时自动结束。
 
-A single worker thread processes jobs. It uses `AsrStream` with `ptt=true`, which bypasses the language gate and silence segmentation, then calls the same `deliverSegment` path as continuous mode. Because the source language is fixed by the button, recognition does not depend on LID.
+按住说话只有一个工作线程处理任务。它使用 `ptt=true` 的 `AsrStream`，跳过语种门控和静音切句，然后走与同传相同的 `deliverSegment` 路径。源语言由按钮决定，识别不依赖语种识别结果。
 
-Interaction details:
+交互细节：
 
-- Moving the finger at least 18 dp outside the pressed button arms cancellation; releasing then calls `cancelPushToTalk()` and no job is created.
-- While a round is recognizing, translating, synthesizing or speaking, the initiating side's button becomes a cancel button that calls `cancelCurrentPtt()`. The opposite side can still be pressed to start a new round; the old generation is invalidated.
-- Busy and holding state is reported to the UI through `Listener.onPttState(holding, busy, lang)`, so only the active side is highlighted.
+- 手指移出按钮边界 18 dp 后进入取消预备状态，松开时调用 `cancelPushToTalk()`，不创建任务。
+- 一轮任务处于识别、翻译、合成或播放阶段时，发起侧按钮变为取消按钮，点击调用 `cancelCurrentPtt()`。另一侧仍然可以按下开始新一轮，旧代际号随之失效。
+- 按住和忙碌状态通过 `Listener.onPttState(holding, busy, lang)` 上报界面，只有当前一侧会高亮。
 
-## 8. Delivery order
+## 8. 输出顺序
 
-`deliverSegment` produces output in this order:
+`deliverSegment` 按以下顺序产生输出：
 
-1. `Listener.onRecognized(src, text)`: the speaking side displays the recognized source text.
-2. Translation.
-3. `Listener.onTranslated(src, tgt, source, translation)`: the other side displays the translation.
-4. Speech synthesis, if enabled.
-5. `Segment` posted to the transcript, including timings and sample count.
-6. Playback, if enabled.
+1. `Listener.onRecognized(src, text)`：说话侧显示识别原文。
+2. 翻译。
+3. `Listener.onTranslated(src, tgt, source, translation)`：另一侧显示译文。
+4. 如果启用语音播报，进行合成。
+5. 提交 `Segment` 到记录区，附带耗时和样本数。
+6. 如果启用语音播报，开始播放。
 
-The same order is used by continuous mode and PTT, so the UI shows text before audio is ready.
+同传和按住说话使用同一顺序，因此文字总是先于音频出现。
 
-## 9. Translation
+## 9. 机器翻译
 
-### 9.1 Routing
+### 9.1 路由
 
-The nine languages form a star around English. Each non-English language has a dedicated model in both directions, giving 16 directions:
+九种语言以英语为中心组成星形结构。每种非英语语言与英语之间都有双向专用模型，共 16 个方向：
 
-`zh-en`, `en-zh`, `uz-en`, `en-uz`, `ja-en`, `en-ja`, `fr-en`, `en-fr`, `es-en`, `en-es`, `de-en`, `en-de`, `ru-en`, `en-ru`, `uk-en`, `en-uk`.
+`zh-en`、`en-zh`、`uz-en`、`en-uz`、`ja-en`、`en-ja`、`fr-en`、`en-fr`、`es-en`、`en-es`、`de-en`、`en-de`、`ru-en`、`en-ru`、`uk-en`、`en-uk`。
 
-A translation between English and another language uses one model. A translation between two non-English languages runs `src -> en -> tgt`, using dedicated models on both legs. `Langs.mtDirections(a, b)` returns the directions needed for the current pair, and `MtEngine.retainForPair` releases directions that are no longer needed.
+英语与另一种语言互译使用一个模型。两种非英语语言互译时执行 `src → en → tgt`，两段都使用专用模型。`Langs.mtDirections(a, b)` 返回当前语言对需要加载的方向，`MtEngine.retainForPair` 释放不再使用的方向。
 
-### 9.2 Decoding
+### 9.2 解码
 
-All directions use beam search with width 4. The exported decoders have a fixed batch size of 1, so each beam is decoded separately. Scores are length-normalized. A hypothesis finishes at EOS; search stops when four hypotheses are complete and the best finished score is at least the best active score. A repeated-token guard prevents loops. The encoder input is truncated at 128 tokens and the output is capped at 96 new tokens.
+所有方向都使用宽度为 4 的 beam 搜索。导出的解码器 batch 固定为 1，因此每个 beam 单独调用一次解码器。分数按长度归一化。候选遇到 EOS 即完成；当完成候选达到 4 个且最优完成候选分数不低于最优活跃候选时停止搜索。重复 token 保护用于防止循环。编码输入截断为 128 个 token，输出最多生成 96 个 token。
 
-### 9.3 Text normalization
+### 9.3 文本规范化
 
-- English contractions are expanded for every English-source direction.
-- Phrase tables correct common conversational expressions for `en-ja`, `en-uz` and `uz-en`. They are applied inside `translateDirect`, so they also apply to the second leg of a pivot translation.
-- Output cleanup removes wrapping quotes and collapses duplicated comma-separated phrases.
+- 所有英文源方向都会在分词前展开英文缩写。
+- `en-ja`、`en-uz`、`uz-en` 使用短语表修正常用口语表达。短语表放在 `translateDirect` 内，因此经英语中转的第二段同样会命中。
+- 输出清理会去掉包裹的引号，并合并重复的逗号分隔短语。
 
-### 9.4 Tokenizer
+### 9.4 分词器
 
-`mt/Tokenizer` is a pure Java Unigram tokenizer. It applies NFKC normalization, Metaspace preprocessing and Viterbi segmentation, and reads `tokenizer.json` files whose normalizer is recorded as `Precompiled`, which older tokenizer libraries cannot parse. Token IDs are checked against the exported vocabularies by the JVM tests.
+`mt/Tokenizer` 是纯 Java 实现的 Unigram 分词器，执行 NFKC 规范化、Metaspace 预处理和 Viterbi 切分，并读取 `tokenizer.json` 中标记为 `Precompiled` 的规范化器；旧版分词库无法解析这种格式。JVM 测试会对导出的词表检查 token ID。
 
-## 10. Speech synthesis
+## 10. 语音合成
 
-`TtsEngine` uses sherpa-onnx 1.13.8 `OfflineTts` with one Piper VITS int8 voice per language. Chinese uses a pinyin lexicon and rule FSTs (`phone.fst`, `date.fst`, `number.fst`). The other eight voices use the bundled `espeak-ng-data` frontend and `tokens.txt`. Text is split into chunks of at most 80 characters; synthesized chunks are joined with about 83 ms of silence. Output is mono float PCM at 22.05 kHz.
+`TtsEngine` 使用 sherpa-onnx 1.13.8 的 `OfflineTts`，每种语言一个 Piper VITS int8 音色。中文使用拼音词典和规则 FST（`phone.fst`、`date.fst`、`number.fst`）。其余八种语言使用内置的 `espeak-ng-data` 前端和 `tokens.txt`。文本按不超过 80 个字符分块，合成后的音频块之间加入约 83 ms 静音。输出为 22.05 kHz 单声道浮点 PCM。
 
-The Japanese voice is known to have poor intelligibility because sherpa-onnx 1.13.8 routes it through the espeak frontend. Translation into Japanese is not affected.
+日语音色在 sherpa-onnx 1.13.8 下走 espeak 前端，可懂度较差。翻译成日语的文本不受影响。
 
-## 11. Model packaging and lifetime
+## 11. 模型打包与生命周期
 
-`manifest.json` version 2 lists every asset with its output path, size, SHA-256 and group:
+`manifest.json` 第 2 版记录每个资源文件的输出路径、大小、SHA-256 和分组：
 
-- `shared`: tinylid, Silero VAD, tinypar, espeak-ng-data;
-- `asr:<pack>`: six TinyASR packs;
-- `tts:<lang>`: nine voices and their support files;
-- `mt:<direction>`: sixteen translation directions.
+- `shared`：tinylid、Silero VAD、tinypar、espeak-ng-data；
+- `asr:<pack>`：六个 TinyASR 语言包；
+- `tts:<lang>`：九个音色及其支持文件；
+- `mt:<direction>`：十六个翻译方向。
 
-The manifest covers 443 files and 2,311.4 MiB uncompressed. Assets are stored uncompressed in the APK. `ModelStore.ensureForPair` extracts only the groups required by the active pair into app-private storage, writes to a temporary file, checks size and SHA-256, and renames on success. Existing files are checked by size; corrupted files are removed and extracted again.
+清单共 443 个文件，解压后 2,311.4 MiB。资源在 APK 中以不压缩方式存储。`ModelStore.ensureForPair` 只把当前语言对需要的分组解压到应用私有目录，先写临时文件，校验大小和 SHA-256 后再改名。已存在的文件按大小检查，损坏的文件删除后重新解压。
 
-`Pipeline` retains only the ASR packs, TTS voices and MT directions needed by the current pair. `ModelStore.planForPair` reports the extraction size before the first use of a pair.
+`Pipeline` 只保留当前语言对需要的识别包、合成音色和翻译方向。`ModelStore.planForPair` 可以在首次使用某个语言对之前给出解压体积。
 
-## 12. UI architecture
+## 12. 界面架构
 
-The UI is built programmatically without XML layouts, AndroidX or Gradle. `ui/Ui` provides light and dark palettes based on the system night mode. `MainActivity` builds the top bar, the global language-pair control, the three mode panels and the bottom navigation, and renders pipeline state on the main thread.
+界面全部由代码构建，不使用 XML 布局、AndroidX 或 Gradle。`ui/Ui` 根据系统夜间模式提供亮色和暗色两套颜色变量。`MainActivity` 构建顶部标题栏、全局语言对控件、三个模式面板和底部导航，并在主线程渲染管线状态。
 
-Details of screen structure, interaction states and accessibility labels are in [docs/ui.md](ui.md).
+页面结构、交互状态和无障碍描述的详细说明见 [ui.md](ui.md)。
 
-## 13. Threads and lifecycle
+## 13. 线程与生命周期
 
-| Thread | Role |
+| 线程 | 职责 |
 |---|---|
-| `audio-capture` | Reads `AudioRecord`, applies mute/echo guard, feeds VAD and gate or barge-in detector |
-| `asr-worker` | Runs `AsrStream` and emits segments |
-| `mt-tts-worker` | Translates, synthesizes, posts segments and plays audio for continuous mode |
-| `ptt-capture` | One thread per button press; records and trims audio |
-| `ptt-worker` | Single daemon thread processing PTT jobs |
-| `tts-player` | One thread per playback with its own cancel token |
-| `auto-*` | Deterministic test runners started by `am start` extras |
+| `audio-capture` | 读取 `AudioRecord`，执行静音和回声保护，送入 VAD、语言门控或打断检测器 |
+| `asr-worker` | 运行 `AsrStream` 并生成片段 |
+| `mt-tts-worker` | 同传模式下负责翻译、合成、提交记录和播放 |
+| `ptt-capture` | 每次按下按钮启动一个线程，负责录音和裁剪 |
+| `ptt-worker` | 单个守护线程，按顺序处理按住说话任务 |
+| `tts-player` | 每次播放启动一个线程，持有独立取消令牌 |
+| `auto-*` | 由 `am start` 参数启动的确定性测试线程 |
 
-Shared flags are `volatile`: `running`, `stopRequested`, `muteMic`, `ttsPlaying`, `pttHolding`, `pttAbort`, `aecEnabled`, and the generation counters. Queues are bounded `ArrayBlockingQueue`s. Stopping the pipeline uses a poison sentinel and joins the workers.
+共享标志均声明为 `volatile`：`running`、`stopRequested`、`muteMic`、`ttsPlaying`、`pttHolding`、`pttAbort`、`aecEnabled` 以及各代际号。队列使用有界的 `ArrayBlockingQueue`。停止管线时放入毒丸对象并等待线程退出。
 
-`InterpreterService` runs in the foreground with `microphone` and `mediaPlayback` service types. Its notification includes a stop action that sends `ACTION_STOP` back to the service.
+`InterpreterService` 以前台服务运行，服务类型为麦克风和媒体播放。通知中的停止操作会向服务发送 `ACTION_STOP`。
 
-## 14. Test interface
+## 14. 测试入口
 
-`MainActivity` accepts `am start` string extras for deterministic runs without a microphone:
+`MainActivity` 接收 `am start` 传入的字符串参数，用于在没有麦克风的情况下执行确定性流程：
 
-| Extra | Function |
+| 参数 | 功能 |
 |---|---|
-| `autotest=file` | Run a WAV file through gate, ASR, arbitration, MT and TTS; write a log and output WAV |
-| `autotest=ptt` | Run a WAV file through the fixed-language PTT path |
-| `autotest=text` | Translate and optionally synthesize text |
-| `autotest=tts` | Synthesize source text only |
-| `autotest=mteval` | Translate the evaluation corpus across all 72 language pairs and write a TSV |
+| `autotest=file` | 让 WAV 文件经过门控、识别、仲裁、翻译和合成，写出日志和输出 WAV |
+| `autotest=ptt` | 让 WAV 文件走固定语言的按住说话路径 |
+| `autotest=text` | 翻译文本并可选合成 |
+| `autotest=tts` | 只合成原文 |
+| `autotest=mteval` | 将评测语料翻译到全部 72 个语言对，写出 TSV |
 
-`pairA`, `pairB`, `wav`, `src`, `text`, `lock` and `tts` extras select the inputs. These paths exercise the same production engines used by the interactive UI and are used by `tests/run_emulator_tests.sh`.
+`pairA`、`pairB`、`wav`、`src`、`text`、`lock`、`tts` 等参数用于选择输入。这些路径调用与交互界面相同的生产引擎，`tests/run_emulator_tests.sh` 使用它们完成端到端测试。
